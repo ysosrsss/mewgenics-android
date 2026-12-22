@@ -56,11 +56,24 @@ static void *game_thread(void *arg)
     return NULL;
 }
 
+/* "/sdcard/Android/data/<app id>/files/<sub>" for a start without arguments; the app id is the
+ * process name without the ":game" suffix. */
+static void default_dir(char *out, size_t cap, const char *sub)
+{
+    char id[256] = "";
+    FILE *f = fopen("/proc/self/cmdline", "r");
+    if (f) { if (!fgets(id, sizeof id, f)) id[0] = 0; fclose(f); }
+    id[strcspn(id, ":")] = 0;
+    snprintf(out, cap, "/sdcard/Android/data/%s/files/%s", id, sub);
+}
+
 __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 {
     env_from_property();
-    snprintf(w64_gamedir, sizeof w64_gamedir, "%s", argc > 1 ? argv[1] : "/sdcard/Android/data/ch.plum.mewgenics/files/game");
-    snprintf(w64_userdir, sizeof w64_userdir, "%s", argc > 2 ? argv[2] : "/sdcard/Android/data/ch.plum.mewgenics/files/user");
+    if (argc > 1) snprintf(w64_gamedir, sizeof w64_gamedir, "%s", argv[1]);
+    else default_dir(w64_gamedir, sizeof w64_gamedir, "game");
+    if (argc > 2) snprintf(w64_userdir, sizeof w64_userdir, "%s", argv[2]);
+    else default_dir(w64_userdir, sizeof w64_userdir, "user");
     mkdir(w64_userdir, 0777);
     char logp[1200];
     snprintf(logp, sizeof logp, "%s/runtime.log", w64_userdir);

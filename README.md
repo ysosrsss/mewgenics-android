@@ -85,7 +85,7 @@ first time) and writes `out/Mewgenics-Android-<version>.apk`. To sign with your 
 1. `adb install -r out/Mewgenics-Android-<version>.apk`
 2. Put `Mewgenics.exe` and `resources.gpak` (5.1 GB) from your Steam folder on the device — either
    in the launcher with "Spieldaten importieren" (pick the Mewgenics folder), or copy both files to
-   `Android/data/ch.plum.mewgenics/files/game/` or `Android/obb/ch.plum.mewgenics/`.
+   `Android/data/io.github.ysosrsss.mewgenics/files/game/` or `Android/obb/io.github.ysosrsss.mewgenics/`.
 3. Start "Mewgenics", tap "Spielen". The first start builds the texture atlases (~30 s).
 
 Touch controls: tap = click (on a battle tile the first tap previews the move, the second confirms —
@@ -100,7 +100,7 @@ heavy battles on mid-range/Mali GPUs, **Standard (1920 px)**, and **Full display
 (sharper, slower). On Android a low-memory profile is forced in `settings.txt`
 (`texture_scale_big 0.5`, `curve_resolution 2.5`, smaller sound cache, no MSAA), because some vendors
 kill foreground apps above ~4 GB of anonymous memory. Saves live in
-`Android/data/ch.plum.mewgenics/files/user/` and can be imported from PC (`steamcampaign01..03.sav`)
+`Android/data/io.github.ysosrsss.mewgenics/files/user/` and can be imported from PC (`steamcampaign01..03.sav`)
 or exported right from the launcher.
 
 ## How it works

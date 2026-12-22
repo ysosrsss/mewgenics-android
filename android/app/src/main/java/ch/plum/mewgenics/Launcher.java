@@ -226,7 +226,7 @@ public class Launcher extends Activity {
         help.setPadding(0, dp(16), 0, 0);
         help.setText(getString(R.string.help_footer,
                 importDir(this).getAbsolutePath(),
-                obbDir(this) != null ? obbDir(this).getAbsolutePath() : "Android/obb/ch.plum.mewgenics"));
+                obbDir(this) != null ? obbDir(this).getAbsolutePath() : "Android/obb/" + getPackageName()));
         col.addView(help);
 
         ScrollView sv = new ScrollView(this);

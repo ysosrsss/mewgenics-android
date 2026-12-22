@@ -87,7 +87,7 @@ signieren: `MEW_KEYSTORE`, `MEW_KEYSTORE_PASSWORD`, `MEW_KEY_ALIAS`, `MEW_KEY_PA
 1. `adb install -r out/Mewgenics-Android-<Version>.apk`
 2. `Mewgenics.exe` und `resources.gpak` (5,1 GB) aus deinem Steam-Ordner aufs Gerät bringen –
    entweder im Launcher über „Spieldaten importieren“ (Mewgenics-Ordner wählen) oder beide Dateien
-   nach `Android/data/ch.plum.mewgenics/files/game/` oder `Android/obb/ch.plum.mewgenics/` kopieren.
+   nach `Android/data/io.github.ysosrsss.mewgenics/files/game/` oder `Android/obb/io.github.ysosrsss.mewgenics/` kopieren.
 3. „Mewgenics“ starten, „Spielen“ tippen. Der erste Start baut die Textur-Atlanten (rund 30 s).
 
 Bedienung: Tippen = Klicken (auf einem Kampffeld zeigt das erste Tippen den Weg, das zweite
@@ -102,7 +102,7 @@ flüssigen Regen & große Kämpfe auf Mittelklasse-/Mali-GPUs, **Standard (1920 
 Bildschirmauflösung** (schärfer, langsamer). Auf Android wird in `settings.txt` ein Sparprofil
 erzwungen (`texture_scale_big 0.5`, `curve_resolution 2.5`, kleinerer Sound-Cache, kein MSAA), weil
 manche Hersteller Vordergrund-Apps über rund 4 GB anonymem Speicher beenden. Spielstände liegen in
-`Android/data/ch.plum.mewgenics/files/user/` und lassen sich direkt im Launcher vom PC importieren
+`Android/data/io.github.ysosrsss.mewgenics/files/user/` und lassen sich direkt im Launcher vom PC importieren
 (`steamcampaign01..03.sav`) oder wieder exportieren.
 
 ## Wie es funktioniert

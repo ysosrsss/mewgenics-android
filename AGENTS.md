@@ -8,7 +8,7 @@ No Wine/Box64/emulator. Status/evidence ledger: `port/RECOMP_STATUS.md`.
 ## Source and legal boundary
 - `ref/Mewgenics.exe` SHA-256 4127cd6a792ae528bca6f65a8873dd61789591937d87656c2b586a5e30eb77ea (gitignored).
 - Data: `resources.gpak` 5.1 GB, read at run time from the device, never in the APK/repo. The launcher runs
-  from `files/game` (import / USB) or else from the app's OBB folder `Android/obb/ch.plum.mewgenics/`.
+  from `files/game` (import / USB) or else from the app's OBB folder `Android/obb/<app id>/`.
 - Hub/store publishing of APKs: keep the store app's visibility as the owner set it (friends), never reset it.
 - Never commit game files, `gen/`, `build/`, `work/`, `.so` or APKs.
 
@@ -51,12 +51,13 @@ k32_*.c (kernel32), w32_stubs.c (GUI DLLs), steam.c, sdl_bridge.c (+ generated s
 - The game's own log: `work/user/pref/Glaiel Games/Mewgenics/<steamid>/logs/debug.log`.
 
 ## Android
+- App id: `io.github.ysosrsss.mewgenics`; `MEW_APP_ID` builds with another one (Java package and JNI names stay `ch.plum.mewgenics`).
 - `.so`: `sh tools/build_android_so.sh` (incremental; ANDROID_SDK with NDK 27.3.13750724 + CMake 3.31.6),
   APK: `cd android && ./gradlew assembleRelease` (or `tools/build.sh` for everything).
 - Plum Code sessions: `tools/plum/devdeploy.sh [serial]` (android-builder MCP) with settings in the
   uncommitted `tools/local.env` (HOST_ROOT, IMAGE, SDK_HOST_DIR, GAME_DIR, PLUM_BUILDER_*, DEVICE_SERIAL).
 - Game data on a test device: `adb push` (or a temporary HTTP server + `curl` on the device) into
-  `/sdcard/Android/data/ch.plum.mewgenics/files/game/` or `/sdcard/Android/obb/ch.plum.mewgenics/`.
+  `/sdcard/Android/data/<app id>/files/game/` or `/sdcard/Android/obb/<app id>/`.
 - Debug switches on a device: `setprop debug.mew.env "W64_TRACE=1;W64_GLCHECK=1"` (clear it afterwards);
   input injection: `setprop debug.mew.inject "<n>:tap:x:y"` (new `<n>` per event; also tap2/key; clear it afterwards);
   runtime log also in `files/user/runtime.log`.

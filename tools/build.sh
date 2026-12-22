@@ -34,10 +34,9 @@ echo "== third-party sources"; sh tools/fetch_deps.sh
 
 if [ "$LAZY" = "1" ]; then
   echo "== build clean-room Cranelift ARM64 JIT (libmewjit.a)"
-  if [ ! -f jit/target/aarch64-linux-android/release/libmewjit.a ] || [ -n "$FORCE" ]; then
-    (cd jit && cargo build --release --target aarch64-linux-android)
-  fi
+  (cd jit && cargo build --release --target aarch64-linux-android)   # incremental: a no-op when nothing changed
   echo "== native libraries (arm64 Lazy JIT)"
+  mkdir -p work
   W64_LAZY_JIT=1 sh tools/build_android_so.sh > work/android_lazy_build.log 2>&1 \
     || { tail -30 work/android_lazy_build.log; exit 1; }
 else

@@ -6,7 +6,9 @@ android {
     ndkVersion = "27.3.13750724"   // the NDK tools/build_android_so.sh uses
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "ch.plum.mewgenics"
+        // Own id, so that it installs next to the original port. MEW_APP_ID picks another one;
+        // the namespace (Java package, JNI names) stays as in the original.
+        applicationId = System.getenv("MEW_APP_ID")?.ifEmpty { null } ?: "io.github.ysosrsss.mewgenics"
         minSdk = 29
         targetSdk = 35
         versionCode = 14
