@@ -329,6 +329,7 @@ static void SDL_GL_SwapWindow_(CPU *c)
     { void w64_slotstat_report(uint64_t); static uint64_t f0; if (g_frames - f0 >= 300) { w64_slotstat_report(g_frames - f0); f0 = g_frames; } }
     { void w64_apply_render_size(SDL_Window *); if ((g_frames % 60) == 1) w64_apply_render_size(w); }
     w64_input_tick(w, g_frames, (double)(now - g_t0) / 1e9);
+    { void w64_sdl_tam_caduca(void); w64_sdl_tam_caduca(); }
     uint64_t s0 = w64_now_ns();
     bool ok = SDL_GL_SwapWindow(w);
     swap_ns += w64_now_ns() - s0;

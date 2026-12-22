@@ -56,11 +56,17 @@ static void SDL_RunApp_(CPU *c)
 {
     int argc = AI(0);
     uint64_t argv = A(1), mainf = A(2);
-    static char *args[2];
+    static char *args[34];
     if (!argv) {
+        /* argumentos del juego: el exe y lo que haya en W64_ARGS separado por espacios (p. ej. «-modpaths C:\\Game\\mods\\x») */
         args[0] = strdup("C:\\Game\\Mewgenics.exe");
-        args[1] = NULL;
         argc = 1;
+        const char *env = getenv("W64_ARGS");
+        if (env && *env) {
+            char *dup = strdup(env), *save = NULL;
+            for (char *t = strtok_r(dup, " ", &save); t && argc < 33; t = strtok_r(NULL, " ", &save)) args[argc++] = t;
+        }
+        args[argc] = NULL;
         argv = (uint64_t)(uintptr_t)args;
     }
     w64_log("[sdl] SDL_RunApp -> main %#llx (argc %d)", (unsigned long long)mainf, argc);
@@ -223,20 +229,54 @@ static bool SDLCALL clock_watch(void *ud, SDL_Event *e)
     return true;
 }
 static void SDL_GetPerformanceCounter_(CPU *c) { RET(game_clock()); }
+SDL_Window *w64_sdl_ventana;
+SDL_GLContext w64_sdl_contexto;
 
 static void SDL_CreateWindow_(CPU *c)
 {
     SDL_WindowFlags fl = (SDL_WindowFlags)A(3);
     if (force_fullscreen()) fl |= SDL_WINDOW_FULLSCREEN;
+#ifdef __ANDROID__
+    if (w64_sdl_ventana) {
+        w64_log("[sdl] CreateWindow %dx%d: Android solo admite una ventana, reutilizo la que hay", AI(1), AI(2));
+        RET((uintptr_t)w64_sdl_ventana);
+    }
+#endif
     SDL_Window *w = SDL_CreateWindow(AS(0), AI(1), AI(2), fl);
+    if (w && !w64_sdl_ventana) w64_sdl_ventana = w;
     w64_log("[sdl] CreateWindow %dx%d flags %#llx -> %p", AI(1), AI(2), (unsigned long long)fl, (void *)w);
     w64_apply_render_size(w);
     static bool watching;
     if (!watching) watching = SDL_AddEventWatch(clock_watch, NULL);
     RET((uintptr_t)w);
 }
+/* SDL_GetWindowSizeInPixels: el juego la llama miles de veces por fotograma y SDL busca cada vez en qué pantalla está
+ * la ventana, con cerrojos (18,6 % del hilo del juego en la casa, medido con simpleperf). El tamaño solo puede cambiar al
+ * llegar eventos o al tocar la ventana: se recuerda hasta el siguiente fotograma, lectura de eventos o cambio de ventana. */
+static volatile uint32_t g_tam_epoca = 1;
+static struct { SDL_Window *w; int an, al; uint32_t epoca; } g_tam;
+void w64_sdl_tam_caduca(void) { g_tam_epoca++; }
+static void SDL_GetWindowSizeInPixels_(CPU *c)
+{
+    SDL_Window *w = AP(0);
+    int *pw = AP(1), *ph = AP(2);
+    uint32_t ep = g_tam_epoca;
+    if (!w || w != w64_sdl_ventana) { RET(SDL_GetWindowSizeInPixels(w, pw, ph)); }
+    if (g_tam.w != w || g_tam.epoca != ep) {
+        int an = 0, al = 0;
+        if (!SDL_GetWindowSizeInPixels(w, &an, &al)) { RET(false); }
+        g_tam.w = w; g_tam.an = an; g_tam.al = al; g_tam.epoca = ep;
+    }
+    if (pw) *pw = g_tam.an;
+    if (ph) *ph = g_tam.al;
+    RET(true);
+}
+static void SDL_SetWindowSize_(CPU *c) { w64_sdl_tam_caduca(); bool r = SDL_SetWindowSize(AP(0), AI(1), AI(2)); w64_sdl_tam_caduca(); RET(r); }
+static void SDL_SyncWindow_(CPU *c) { bool r = SDL_SyncWindow(AP(0)); w64_sdl_tam_caduca(); RET(r); }
+
 static void SDL_SetWindowFullscreen_(CPU *c)
 {
+    w64_sdl_tam_caduca();
     bool on = (bool)(uint8_t)A(1);
     if (force_fullscreen()) on = true;
     RET(SDL_SetWindowFullscreen(AP(0), on));
@@ -468,6 +508,7 @@ static void SDL_GetMouseState_(CPU *c)
 }
 static void SDL_PollEvent_(CPU *c)
 {
+    w64_sdl_tam_caduca();
     SDL_Event *e = AP(0), tmp;
     if (!e) e = &tmp;
     if (g_touch < 0) {
@@ -560,12 +601,20 @@ static void SDL_GL_SetAttribute_(CPU *c)
 static void SDL_GL_CreateContext_(CPU *c)
 {
     SDL_Window *w = AP(0);
+#ifdef __ANDROID__
+    if (w64_sdl_contexto && w == w64_sdl_ventana) {
+        w64_log("[sdl] GL_CreateContext: reutilizo el contexto que hay");
+        SDL_GL_MakeCurrent(w, w64_sdl_contexto);
+        RET((uintptr_t)w64_sdl_contexto);
+    }
+#endif
     SDL_GLContext ctx = SDL_GL_CreateContext(w);
     if (!ctx && w64_gles) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
         ctx = SDL_GL_CreateContext(w);
     }
     w64_log("[sdl] GL_CreateContext -> %p %s", (void *)ctx, ctx ? "" : SDL_GetError());
+    if (ctx && !w64_sdl_contexto && w == w64_sdl_ventana) w64_sdl_contexto = ctx;
     if (ctx) w64_gl_on_context();
     RET((uintptr_t)ctx);
 }
@@ -771,6 +820,9 @@ static const w64_export_t sdl_exports[] = {
     { "w64sdl.dll", "SDL_IOFromFile", SDL_IOFromFile_ },
     { "w64sdl.dll", "SDL_GetPlatform", SDL_GetPlatform_ },
     { "w64sdl.dll", "SDL_PollEvent", SDL_PollEvent_ },
+    { "w64sdl.dll", "SDL_SyncWindow", SDL_SyncWindow_ },
+    { "w64sdl.dll", "SDL_SetWindowSize", SDL_SetWindowSize_ },
+    { "w64sdl.dll", "SDL_GetWindowSizeInPixels", SDL_GetWindowSizeInPixels_ },
     { "w64sdl.dll", "SDL_GetMouseState", SDL_GetMouseState_ },
     { "w64sdl.dll", "SDL_CreateWindow", SDL_CreateWindow_ },
     { "w64sdl.dll", "SDL_SetWindowFullscreen", SDL_SetWindowFullscreen_ },

@@ -130,7 +130,7 @@ static void t_SDL_DestroyRenderer(CPU *c) { SDLT_TRACE("SDL_DestroyRenderer"); S
 static void t_SDL_DestroySemaphore(CPU *c) { SDLT_TRACE("SDL_DestroySemaphore"); SDL_DestroySemaphore((SDL_Semaphore *)(uintptr_t)A(0)); RETV(); }
 static void t_SDL_DestroySurface(CPU *c) { SDLT_TRACE("SDL_DestroySurface"); SDL_DestroySurface((SDL_Surface *)(uintptr_t)A(0)); RETV(); }
 static void t_SDL_DestroyTexture(CPU *c) { SDLT_TRACE("SDL_DestroyTexture"); SDL_DestroyTexture((SDL_Texture *)(uintptr_t)A(0)); RETV(); }
-static void t_SDL_DestroyWindow(CPU *c) { SDLT_TRACE("SDL_DestroyWindow"); SDL_DestroyWindow((SDL_Window *)(uintptr_t)A(0)); RETV(); }
+static void t_SDL_DestroyWindow(CPU *c) { SDLT_TRACE("SDL_DestroyWindow"); if ((SDL_Window *)(uintptr_t)A(0) == w64_sdl_ventana) { w64_log("[sdl] DestroyWindow: es la única ventana, no la cierro"); RETV(); return; } SDL_DestroyWindow((SDL_Window *)(uintptr_t)A(0)); RETV(); }
 static void t_SDL_DestroyWindowSurface(CPU *c) { SDLT_TRACE("SDL_DestroyWindowSurface"); bool r = SDL_DestroyWindowSurface((SDL_Window *)(uintptr_t)A(0)); RET((uint64_t)r); }
 static void t_SDL_DetachThread(CPU *c) { SDLT_TRACE("SDL_DetachThread"); SDL_DetachThread((SDL_Thread *)(uintptr_t)A(0)); RETV(); }
 static void t_SDL_DetachVirtualJoystick(CPU *c) { SDLT_TRACE("SDL_DetachVirtualJoystick"); bool r = SDL_DetachVirtualJoystick((SDL_JoystickID)A(0)); RET((uint64_t)r); }
@@ -162,7 +162,7 @@ static void t_SDL_FlushEvents(CPU *c) { SDLT_TRACE("SDL_FlushEvents"); SDL_Flush
 static void t_SDL_FlushIO(CPU *c) { SDLT_TRACE("SDL_FlushIO"); bool r = SDL_FlushIO((SDL_IOStream *)(uintptr_t)A(0)); RET((uint64_t)r); }
 static void t_SDL_FlushRenderer(CPU *c) { SDLT_TRACE("SDL_FlushRenderer"); bool r = SDL_FlushRenderer((SDL_Renderer *)(uintptr_t)A(0)); RET((uint64_t)r); }
 static void t_SDL_GL_CreateContext(CPU *c) { SDLT_TRACE("SDL_GL_CreateContext"); SDL_GLContext r = SDL_GL_CreateContext((SDL_Window *)(uintptr_t)A(0)); RET((uint64_t)r); }
-static void t_SDL_GL_DestroyContext(CPU *c) { SDLT_TRACE("SDL_GL_DestroyContext"); bool r = SDL_GL_DestroyContext((SDL_GLContext)A(0)); RET((uint64_t)r); }
+static void t_SDL_GL_DestroyContext(CPU *c) { SDLT_TRACE("SDL_GL_DestroyContext"); if ((SDL_GLContext)A(0) == w64_sdl_contexto) { w64_log("[sdl] GL_DestroyContext: es el único contexto, no lo borro"); RET(1); return; } bool r = SDL_GL_DestroyContext((SDL_GLContext)A(0)); RET((uint64_t)r); }
 static void t_SDL_GL_ExtensionSupported(CPU *c) { SDLT_TRACE("SDL_GL_ExtensionSupported"); bool r = SDL_GL_ExtensionSupported((const char *)(uintptr_t)A(0)); RET((uint64_t)r); }
 static void t_SDL_GL_GetAttribute(CPU *c) { SDLT_TRACE("SDL_GL_GetAttribute"); bool r = SDL_GL_GetAttribute((SDL_GLAttr)A(0), (int *)(uintptr_t)A(1)); RET((uint64_t)r); }
 static void t_SDL_GL_GetCurrentContext(CPU *c) { SDLT_TRACE("SDL_GL_GetCurrentContext"); SDL_GLContext r = SDL_GL_GetCurrentContext(); RET((uint64_t)r); }

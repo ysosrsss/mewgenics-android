@@ -22,3 +22,8 @@ int w64_vformat(char *out, size_t cap, const char *fmt, w64_va *v);   /* returns
 uint64_t w64_gl_proc(const char *name);      /* sentinel for a GL entry point, 0 if unknown */
 void w64_gl_on_context(void);                /* after a context became current */
 extern int w64_gles;                         /* 1 = host context is OpenGL ES */
+
+/* Android solo admite una ventana: si el juego la «recrea» (p. ej. al salir de pantalla completa para enseñar
+   un aviso), se le devuelve la misma ventana y el mismo contexto, y no se cierran. */
+extern struct SDL_Window *w64_sdl_ventana;
+extern struct SDL_GLContextState *w64_sdl_contexto;
