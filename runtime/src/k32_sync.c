@@ -204,7 +204,7 @@ void w64_live_dump(void)
         w64_log("[live] %6lld MB %8lld blocks  caller %#llx", (long long)(g_live[idx[i]].bytes >> 20), (long long)g_live[idx[i]].count, (unsigned long long)g_live[idx[i]].ra);
     pthread_mutex_unlock(&g_live_mu);
 }
-/* Small-block FIFO quarantine ring (<= 4 KB, capped at 512 slots / 1 MB):
+/* Small-block FIFO quarantine ring (<= 4 KB, 512 slots / 1 MB per thread):
  * Android's Scudo allocator aggressively recycles small freed chunks on the very next malloc of
  * the same size class, unlike Windows LFH/Segment Heap which delays reuse. Keeping recently freed
  * small blocks intact for a short FIFO window prevents use-after-free crashes in guest code that
@@ -212,31 +212,43 @@ void w64_live_dump(void)
 #define QUAR_SLOTS     512
 #define QUAR_MAX_BLOCK 4096u
 #define QUAR_MAX_BYTES (1024u * 1024u)
-static struct { void *raw; size_t bytes; } g_quar[QUAR_SLOTS];
-static int g_quar_head, g_quar_cnt;
-static size_t g_quar_bytes;
-static pthread_mutex_t g_quar_mu = PTHREAD_MUTEX_INITIALIZER;
+/* One ring per thread: the guest's loader frees from ~24 worker threads at once, and a single
+ * shared ring behind one mutex made HeapFree a quarter of the CPU time while loading (simpleperf,
+ * Thor). The delay only has to cover the freeing thread's own next allocations, so a private ring
+ * keeps the protection without the lock. A thread's ring is emptied when the thread ends. */
+struct quar { void *raw[QUAR_SLOTS]; size_t bytes[QUAR_SLOTS]; int head, cnt; size_t total; };
+static __thread struct quar *t_quar;
+static pthread_key_t g_quar_key;
+static pthread_once_t g_quar_once = PTHREAD_ONCE_INIT;
+static void quar_drop(void *p)
+{
+    struct quar *q = p;
+    for (int k = 0; k < q->cnt; k++) free(q->raw[(q->head + k) % QUAR_SLOTS]);
+    free(q);
+}
+static void quar_key_init(void) { pthread_key_create(&g_quar_key, quar_drop); }
 
 static void quar_free_small(void *raw, size_t bytes)
 {
-    void *evict[16];
-    int nev = 0;
-    pthread_mutex_lock(&g_quar_mu);
-    while (g_quar_cnt > 0 && (g_quar_cnt >= QUAR_SLOTS || g_quar_bytes + bytes > QUAR_MAX_BYTES)) {
-        void *old = g_quar[g_quar_head].raw;
-        g_quar_bytes -= g_quar[g_quar_head].bytes;
-        g_quar_head = (g_quar_head + 1) % QUAR_SLOTS;
-        g_quar_cnt--;
-        if (nev < 16) evict[nev++] = old;
-        else { pthread_mutex_unlock(&g_quar_mu); free(old); pthread_mutex_lock(&g_quar_mu); }
+    struct quar *q = t_quar;
+    if (!q) {
+        pthread_once(&g_quar_once, quar_key_init);
+        q = calloc(1, sizeof *q);
+        if (!q) { free(raw); return; }
+        t_quar = q;
+        pthread_setspecific(g_quar_key, q);
     }
-    int tail = (g_quar_head + g_quar_cnt) % QUAR_SLOTS;
-    g_quar[tail].raw = raw;
-    g_quar[tail].bytes = bytes;
-    g_quar_cnt++;
-    g_quar_bytes += bytes;
-    pthread_mutex_unlock(&g_quar_mu);
-    for (int i = 0; i < nev; i++) free(evict[i]);
+    while (q->cnt > 0 && (q->cnt >= QUAR_SLOTS || q->total + bytes > QUAR_MAX_BYTES)) {
+        free(q->raw[q->head]);
+        q->total -= q->bytes[q->head];
+        q->head = (q->head + 1) % QUAR_SLOTS;
+        q->cnt--;
+    }
+    int tail = (q->head + q->cnt) % QUAR_SLOTS;
+    q->raw[tail] = raw;
+    q->bytes[tail] = bytes;
+    q->cnt++;
+    q->total += bytes;
 }
 
 static void heap_free(void *q)
