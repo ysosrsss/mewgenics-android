@@ -198,6 +198,12 @@ static void capture(SDL_Window *w, const char *path)
 }
 
 void w64_input_tick(SDL_Window *w, uint64_t frame, double secs);   /* host input script */
+static uint64_t thread_cpu_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
 static void SDL_GL_SwapWindow_(CPU *c)
 {
     SDL_Window *w = AP(0);
@@ -229,14 +235,32 @@ static void SDL_GL_SwapWindow_(CPU *c)
             unlink(rq);
         }
     }
-    static uint64_t fps_t, fps_n;
+    /* Every 5 s: frame rate; CPU time of the game thread per frame (what a faster runtime lowers, whatever the display
+     * rate); wait inside the swap (GPU / display); worst frame; frames over 25 ms and over 50 ms (visible stutter). */
+    static uint64_t fps_t, fps_n, fps_cpu, last, worst, swap_ns, n25, n50;
+    if (last) {
+        uint64_t ft = now - last;
+        if (ft > worst) worst = ft;
+        if (ft > 25000000ull) n25++;
+        if (ft > 50000000ull) n50++;
+    }
+    last = now;
     fps_n++;
-    if (!fps_t) fps_t = now;
-    if (now - fps_t >= 5000000000ull) { w64_log("[fps] %.1f (frame %llu)", fps_n * 1e9 / (double)(now - fps_t), (unsigned long long)g_frames); fps_t = now; fps_n = 0; }
+    if (!fps_t) { fps_t = now; fps_n = 0; fps_cpu = thread_cpu_ns(); }
+    if (now - fps_t >= 5000000000ull && fps_n) {
+        uint64_t cpu = thread_cpu_ns();
+        w64_log("[fps] %.1f (frame %llu) cpu %.2f ms swap %.2f ms worst %.0f ms >25ms %llu >50ms %llu",
+                fps_n * 1e9 / (double)(now - fps_t), (unsigned long long)g_frames, (double)(cpu - fps_cpu) / 1e6 / (double)fps_n,
+                (double)swap_ns / 1e6 / (double)fps_n, (double)worst / 1e6, (unsigned long long)n25, (unsigned long long)n50);
+        fps_t = now; fps_n = 0; fps_cpu = cpu; worst = swap_ns = n25 = n50 = 0;
+    }
     { void w64_slotstat_report(uint64_t); static uint64_t f0; if (g_frames - f0 >= 300) { w64_slotstat_report(g_frames - f0); f0 = g_frames; } }
     { void w64_apply_render_size(SDL_Window *); if ((g_frames % 60) == 1) w64_apply_render_size(w); }
     w64_input_tick(w, g_frames, (double)(now - g_t0) / 1e9);
-    RET(SDL_GL_SwapWindow(w));
+    uint64_t s0 = w64_now_ns();
+    bool ok = SDL_GL_SwapWindow(w);
+    swap_ns += w64_now_ns() - s0;
+    RET(ok);
 }
 
 /* ------------------------------------------------------------------ opengl32 imports */
