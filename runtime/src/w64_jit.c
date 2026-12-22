@@ -198,7 +198,7 @@ static int32_t w64_jit_eh_call(SeCpu *sc, uint64_t func_va, SeNtFn64 func)
     uint64_t resume_pc = 0;
     es3_eh_push(&ef, func_va, &jb);
     for (;;) {
-        if (setjmp(jb) == 0) {
+        if (_setjmp(jb) == 0) {   /* no signal mask: setjmp makes a system call per guest call on Android */
             int32_t rc = resume_pc ? w64_jit_step_raw(sc, resume_pc) : func(sc);
             /* Stay inside this EH frame across intra-function chunked tail transitions. */
             while (rc == SE_TAIL_PENDING && sc->error == SE_OK && w64_jit_in_same_func(func_va, sc->rip)) {
