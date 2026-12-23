@@ -578,6 +578,7 @@ class Launcher extends Activity {
                     .setPositiveButton(R.string.btn_delete, (d, w) -> { Mods.delete(m.dir); refreshMods(); })
                     .setNegativeButton(R.string.btn_cancel, null)
                     .show());
+            row.setPadding(0, dp(3), 0, dp(3));
             row.addView(del);
             modList.addView(row);
         }
