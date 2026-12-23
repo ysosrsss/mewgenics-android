@@ -246,6 +246,41 @@ static void hint_frame(void)
     if (work > 0) g_hint.report(g_hint.s, work);
 }
 
+/* For the loading screen (LoadingView.java): 1 once the game shows a picture. Until then it draws a dark icon in the middle
+ * (about 10 s on a OnePlus 12) and then nothing at all (about 6 s), so a few rows left and right of the icon are looked at,
+ * five times a second. After 45 s it counts as shown anyway. */
+static volatile int g_visible;
+int w64_game_visible(void) { return g_visible; }
+static void look_for_picture(SDL_Window *w, uint64_t now)
+{
+    if (g_visible || g_frames % 12) return;
+    static PFN_glReadPixels rp; static PFN_glGetIntegerv gi; static PFN_glBindFramebuffer bf; static void (*bb)(uint32_t, uint32_t);
+    if (!rp) {
+        rp = (PFN_glReadPixels)gl_host_proc("glReadPixels"); gi = (PFN_glGetIntegerv)gl_host_proc("glGetIntegerv");
+        bf = (PFN_glBindFramebuffer)gl_host_proc("glBindFramebuffer"); bb = (void (*)(uint32_t, uint32_t))gl_host_proc("glBindBuffer");
+    }
+    int W = 0, H = 0;
+    SDL_GetWindowSizeInPixels(w, &W, &H);
+    if (!rp || !gi || !bf || !bb || now - g_t0 > 45000000000ull) { g_visible = 1; return; }
+    static uint8_t px[4096 * 4];
+    int n = W * 17 / 100;
+    if (n <= 0 || n > 4096 || H <= 0) return;
+    int32_t fb = 0, pbo = 0;
+    gi(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &fb);
+    gi(0x88ED /* GL_PIXEL_PACK_BUFFER_BINDING */, &pbo);
+    bf(0x8CA8 /* GL_READ_FRAMEBUFFER */, 0);
+    if (pbo) bb(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
+    for (int i = 0; i < 6 && !g_visible; i++) {
+        int lit = 0;
+        rp(W * (i & 1 ? 68 : 15) / 100, H * (3 + 2 * (i / 2)) / 10, n, 1, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, px);
+        for (int k = 0; k < n; k++) lit += px[4 * k] > 16 || px[4 * k + 1] > 16 || px[4 * k + 2] > 16;
+        if (lit * 10 > n) g_visible = 1;
+    }
+    if (pbo) bb(0x88EB, (uint32_t)pbo);
+    bf(0x8CA8, (uint32_t)fb);
+    if (g_visible) w64_log("[load] first picture after %.1f s", (double)(now - g_t0) / 1e9);
+}
+
 extern CPU *volatile w64_render_cpu;   /* core.c: the profiler splits this thread out */
 extern volatile pid_t w64_render_tid;
 static void SDL_GL_SwapWindow_(CPU *c)
@@ -303,6 +338,7 @@ static void SDL_GL_SwapWindow_(CPU *c)
     { void w64_apply_render_size(SDL_Window *); if ((g_frames % 60) == 1) w64_apply_render_size(w); }
     w64_input_tick(w, g_frames, (double)(now - g_t0) / 1e9);
     { void w64_sdl_tam_caduca(void); w64_sdl_tam_caduca(); }
+    look_for_picture(w, now);
     hint_frame();
     uint64_t s0 = w64_now_ns();
     bool ok = SDL_GL_SwapWindow(w);

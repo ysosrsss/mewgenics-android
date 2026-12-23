@@ -16,30 +16,23 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Covers the game until it runs: without it the screen is black while the game loads. Title and colours are those of the
- * start screen. The bar follows the time the last start took and waits near the end if this one is slower; the game does not
- * say how far it is. Touches go through to the game. (When to leave: from MewDroid Duo.)
+ * Covers the game until it shows a picture: without it the screen is dark or black for most of the time the game loads.
+ * Title and colours are those of the start screen. The bar follows the time the last start took and waits near the end if
+ * this one is slower; the game does not say how far it is. Touches go through to the game.
  */
 final class LoadingView extends LinearLayout {
     /** A file of its own: the game runs in another process than the start screen, which writes Launcher.PREFS. */
     private static final String PREFS = "loading", PREF_LAST_START = "last_start_ms";
-    private static final long FIRST_GUESS_MS = 15_000;
+    private static final long FIRST_GUESS_MS = 18_000;
     private static final int GOLD = Color.rgb(255, 214, 120), TRACK = Color.rgb(44, 44, 44), GREY = Color.rgb(190, 180, 200);
 
     private final Bar bar;
     private final long t0 = SystemClock.elapsedRealtime(), expected;
     private boolean leaving;
-    private int ticks, last, smooth, waited;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            // its first frames after loading take long and are black: wait until it runs smoothly
-            int f = ++ticks % 3 == 0 ? MewActivity.gameFrames() : 0;
-            if (f > 0) {
-                smooth = last > 0 && f - last >= 2 ? smooth + 1 : 0;
-                if (smooth >= 3 || ++waited > 60) { leave(); return; }
-                last = f;
-            }
+            if (MewActivity.gameVisible()) { leave(); return; }
             float x = (float) (SystemClock.elapsedRealtime() - t0) / expected;
             // straight up to 90 %, then slower and slower: it never says "done" before the game does
             bar.set(x < 0.9f ? x : 0.9f + 0.09f * (1 - (float) Math.exp(-(x - 0.9f) * 5)));
@@ -49,7 +42,8 @@ final class LoadingView extends LinearLayout {
 
     LoadingView(Activity a) {
         super(a);
-        expected = Math.max(2000, prefs().getLong(PREF_LAST_START, FIRST_GUESS_MS));
+        // the last start may have been left in the background for an hour
+        expected = Math.min(60_000, Math.max(2000, prefs().getLong(PREF_LAST_START, FIRST_GUESS_MS)));
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER);
         setBackgroundColor(Color.BLACK);

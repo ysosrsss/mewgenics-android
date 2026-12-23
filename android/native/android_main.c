@@ -23,8 +23,9 @@ void w64_set_middle_hold(int on);
 int  w64_get_middle_hold(void);
 
 JNIEXPORT void JNICALL Java_ch_plum_mewgenics_MewActivity_nativeSetMouseMode(JNIEnv *e, jclass c, jint m) { (void)e; (void)c; w64_set_mouse_mode((int)m); }
-uint64_t w64_frame_count(void);
-JNIEXPORT jint JNICALL Java_ch_plum_mewgenics_MewActivity_nativeFrames(JNIEnv *e, jclass c)               { (void)e; (void)c; return (jint)w64_frame_count(); }
+int  w64_game_visible(void);
+
+JNIEXPORT jboolean JNICALL Java_ch_plum_mewgenics_MewActivity_nativeGameVisible(JNIEnv *e, jclass c)      { (void)e; (void)c; return w64_game_visible() ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jint JNICALL Java_ch_plum_mewgenics_MewActivity_nativeGetMouseMode(JNIEnv *e, jclass c)         { (void)e; (void)c; return (jint)w64_get_mouse_mode(); }
 JNIEXPORT void JNICALL Java_ch_plum_mewgenics_MewActivity_nativeSetMiddleHold(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; w64_set_middle_hold(on ? 1 : 0); }
 JNIEXPORT jboolean JNICALL Java_ch_plum_mewgenics_MewActivity_nativeGetMiddleHold(JNIEnv *e, jclass c)    { (void)e; (void)c; return w64_get_middle_hold() ? JNI_TRUE : JNI_FALSE; }

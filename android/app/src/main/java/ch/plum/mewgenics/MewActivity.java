@@ -31,7 +31,7 @@ public class MewActivity extends SDLActivity {
     static native int nativeGetMouseMode();
     static native void nativeSetMiddleHold(boolean on);
     static native boolean nativeGetMiddleHold();
-    private static native int nativeFrames();
+    private static native boolean nativeGameVisible();
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView btnRight, btnMid, btnFold;
@@ -70,12 +70,12 @@ public class MewActivity extends SDLActivity {
         if (showPill) {
             installMousePill(prefs);
         }
-        if (mLayout != null && gameFrames() == 0) mLayout.addView(new LoadingView(this), new RelativeLayout.LayoutParams(
+        if (mLayout != null && !gameVisible()) mLayout.addView(new LoadingView(this), new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    /** Frames shown, 0 while the game still loads. */
-    static int gameFrames() { try { return nativeFrames(); } catch (Throwable t) { return 0; } }
+    /** False while the game still loads. */
+    static boolean gameVisible() { try { return nativeGameVisible(); } catch (Throwable t) { return false; } }
 
     /**
      * SDL hides the system bars with the old view flags, and Android 13 drops those when the previous window (the start
