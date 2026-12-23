@@ -229,25 +229,14 @@ final class GameIcon {
         enable(c, true, false);
     }
 
-    /** Back to the app's own icon. Only the player can take the shortcut off the home screen, so it gets that icon too. */
+    /** Back to the app's own icon. Only the player can take the shortcut off the home screen, so it gets that icon
+     *  too. Not disableShortcuts: the home screen of Android 11 loses its icons at the next start if one of them is grey. */
     static void off(Context c) {
         enable(c, false, true);         // a shortcut can only belong to an activity that is on
-        plain(c);
-        enable(c, true, false);
-    }
-
-    private static void plain(Context c) {
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
         try {
             if (sm != null && pinned(sm) != null) update(sm, shortcut(c, false, Icon.createWithResource(c, R.mipmap.ic_launcher)));
         } catch (RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
-    }
-
-    /** A shortcut that is grey and dead although the app's own icon is in use, as the first trial versions left it. */
-    static void revive(Context c) {
-        ShortcutManager sm = c.getSystemService(ShortcutManager.class);
-        if (sm == null || enabled(c, true)) return;
-        ShortcutInfo p = pinned(sm);
-        if (p != null && !p.isEnabled()) plain(c);
+        enable(c, true, false);
     }
 }
