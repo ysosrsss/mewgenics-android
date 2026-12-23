@@ -9,7 +9,11 @@
 - **"Open the game directly":** the icon skips the menu. A "Menu" button on the loading screen leads back to it, and so does holding
   the app's icon. After a start that failed the menu shows by itself.
 
-The layout of the menu and the direct start follow MewDroid Duo. The runtime is the one of 0.4.0.
+- **A shorter start** (measured only on a PC so far): the checksum of the 5 GB `resources.gpak` is taken once and again when the file
+  changes, not at every start; files are read in one piece; translated shaders are kept; the translator uses vector instructions
+  where it took vectors apart before. The first start after the update prepares the game once more.
+
+The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.
 
 ## 0.4.1 — 2026-12-23
 - **Frame rate limit in the start menu:** 30, 60 or no limit. On a slower phone a steady 30 looks better than a rate that jumps,
