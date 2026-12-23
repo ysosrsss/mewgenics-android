@@ -105,8 +105,14 @@
     <string name="direct_help">The icon skips this menu. To come back, hold the icon and tap “Menu”.</string>
     <string name="shortcut_menu">Menu</string>
     <string name="hdr_more">More</string>
-    <string name="more_help">Picture size, mouse buttons, game files, log</string>
+    <string name="more_help">Icon, picture size, mouse buttons, game files, log</string>
     <string name="hdr_game_files">Game files</string>
     <string name="status_ready">Ready to play.</string>
     <string name="back_from">%1$s. Back</string>
+    <string name="hdr_icon">The game’s own icon</string>
+    <string name="icon_help">Takes the paw from your Mewgenics.exe for the home screen, this menu and the loading screen. In the list of apps the icon is then black.</string>
+    <string name="icon_no_game">Import the game first: the icon comes from your Mewgenics.exe.</string>
+    <string name="icon_unsupported">Your home screen does not take icons from apps.</string>
+    <string name="icon_failed">Could not use the icon of the game.</string>
+    <string name="icon_is_off">This icon is switched off. You can remove it.</string>
 </resources>

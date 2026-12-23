@@ -17,15 +17,32 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
-            android:name=".Launcher"
+            android:name=".Menu"
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-            android:screenOrientation="sensorLandscape">
+            android:screenOrientation="sensorLandscape" />
+        <!-- The icons for the home screen, one of them on at a time (GameIcon). The first keeps the old name of the activity,
+             so that icons already on a home screen stay there after an update. -->
+        <activity-alias
+            android:name=".Launcher"
+            android:targetActivity=".Menu"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherBlack"
+            android:targetActivity=".Menu"
+            android:enabled="false"
+            android:icon="@mipmap/ic_black"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity
             android:name=".MewActivity"
             android:process=":game"

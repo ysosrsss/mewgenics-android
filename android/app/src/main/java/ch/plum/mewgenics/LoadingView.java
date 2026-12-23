@@ -3,6 +3,7 @@ package ch.plum.mewgenics;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -78,9 +79,12 @@ final class LoadingView extends LinearLayout {
         addView(text, tp);
     }
 
-    /** The paw of the app's icon without the empty border an icon needs: 66 of the drawing's 108 units, from (21, 22). */
+    /** The game's paw if the player chose it, else the one of the app's icon without the empty border an icon needs: 66 of the drawing's 108 units, from (21, 22). */
     static ImageView paw(Context c, int px, int color) {
         ImageView v = new ImageView(c);
+        v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        Bitmap own = GameIcon.paw(c);
+        if (own != null) { v.setImageBitmap(own); return v; }
         Drawable d = c.getDrawable(R.drawable.ic_paw).mutate();
         d.setTint(color);
         v.setImageDrawable(d);
@@ -90,7 +94,6 @@ final class LoadingView extends LinearLayout {
         m.postTranslate(-21 * unit * scale, -22 * unit * scale);
         v.setScaleType(ImageView.ScaleType.MATRIX);
         v.setImageMatrix(m);
-        v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         return v;
     }
 

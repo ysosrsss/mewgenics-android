@@ -4,6 +4,8 @@
 - **A new icon, a dripping paw,** in the start menu and on the loading screen too, in the same colours. It fills its place; before,
   phones put the cat small into a white square.
 - **A new start menu** that uses the whole screen: Play on the left, the options on the right, the rarely needed ones under "More".
+- **The game's own icon, if you like** (under "More"): the paw from your `Mewgenics.exe` on the home screen, in the menu and on the
+  loading screen. The app does not contain it. In the list of apps the icon is black meanwhile.
 - **"Open the game directly":** the icon skips the menu. Hold the icon and tap "Menu" to get back to it. After a start that failed
   the menu shows by itself.
 

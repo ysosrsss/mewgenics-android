@@ -36,7 +36,7 @@ import android.widget.TextView;
 import java.io.File;
 
 /** Start screen: game data import, PC save import/export, display & touch options, and launch. */
-public class Launcher extends Activity {
+class Launcher extends Activity {
     private static final int PICK_FOLDER = 1;
     private static final int PICK_SAVE_IMPORT = 2;
     private static final int PICK_SAVE_EXPORT = 3;
@@ -57,12 +57,15 @@ public class Launcher extends Activity {
     private ProgressBar bar;
     private static final int BACK = Color.rgb(11, 9, 13), PANEL = Color.rgb(21, 18, 24), LINE = Color.rgb(43, 38, 48), EDGE = Color.rgb(87, 81, 94),
             DIM = Color.rgb(164, 157, 176), TEXT = Color.rgb(230, 230, 235), FOCUS = Color.rgb(255, 255, 255);
-    private static final int PAGE_MAIN = 0, PAGE_MODS = 1, PAGE_MORE = 2;
+    private static final int PAGE_MAIN = 0, PAGE_MODS = 1, PAGE_MORE = 2, PAGE_LANGUAGE = 3;
 
     private Button play, importBtn, clearJitBtn, addModBtn;
     private TextView language, modStatus, fileStatus;
     private final Button[] fps = new Button[3];
-    private final LinearLayout[] page = new LinearLayout[3];
+    private final LinearLayout[] page = new LinearLayout[4];
+    private final TextView[] languages = new TextView[GameSettings.CODES.length];
+    private Switch iconSwitch;
+    private boolean askedAway;
     private LinearLayout modList;
     private ScrollView right;
     private int shown = PAGE_MAIN;
@@ -140,6 +143,7 @@ public class Launcher extends Activity {
         mainPage(page[PAGE_MAIN], prefs);
         modsPage(page[PAGE_MODS]);
         morePage(page[PAGE_MORE], prefs);
+        languagePage(page[PAGE_LANGUAGE]);
 
         right = new ScrollView(this);
         right.setBackground(shape(PANEL, LINE, 12));
@@ -152,7 +156,7 @@ public class Launcher extends Activity {
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
-        show(b == null ? PAGE_MAIN : b.getInt("page"));
+        show(b == null ? getIntent().getIntExtra("page", PAGE_MAIN) : b.getInt("page"));
         refresh();
     }
 
@@ -166,7 +170,9 @@ public class Launcher extends Activity {
         col.setPadding(dp(32), dp(12), dp(32), dp(12));
 
         int paw = dp(low ? 84 : 120);
-        col.addView(LoadingView.paw(this, paw, LoadingView.PAW), new LinearLayout.LayoutParams(paw, paw));
+        View mark = LoadingView.paw(this, paw, LoadingView.PAW);
+        if (!GameIcon.on(this)) mark.setTranslationX(-paw * 0.11f);      // the drawing has some room on its left
+        col.addView(mark, new LinearLayout.LayoutParams(paw, paw));
         TextView title = text("MEWGENICS", 32, LoadingView.CREAM);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setMaxLines(1);
@@ -215,17 +221,7 @@ public class Launcher extends Activity {
         row(p, R.string.hdr_fps, text(getString(R.string.fps_help), 12.5f, DIM), null, fps);
 
         language = text("", 15, LoadingView.CREAM);
-        row(p, R.string.hdr_language, null, v -> {
-            int now = java.util.Arrays.asList(GameSettings.CODES).indexOf(GameSettings.language(userDir(this)));
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.hdr_language)
-                    .setSingleChoiceItems(GameSettings.NAMES, now, (d, which) -> {
-                        d.dismiss();
-                        setGameSetting(GameSettings.LANGUAGE, GameSettings.CODES[which]);
-                    })
-                    .setNegativeButton(R.string.btn_cancel, null)
-                    .show();
-        }, language, arrow());
+        row(p, R.string.hdr_language, null, v -> show(PAGE_LANGUAGE), language, arrow());
 
         saveStatus = text("", 12.5f, DIM);
         row(p, R.string.hdr_saves, saveStatus, null,
@@ -244,6 +240,34 @@ public class Launcher extends Activity {
         row(p, R.string.hdr_more, text(getString(R.string.more_help), 12.5f, DIM), v -> show(PAGE_MORE), arrow());
     }
 
+    /** All ten at once, two in a row. */
+    private void languagePage(LinearLayout p) {
+        back(p, R.string.hdr_language);
+        LinearLayout pair = null;
+        for (int i = 0; i < languages.length; i++) {
+            if (i % 2 == 0) {
+                p.addView(pair = new LinearLayout(this));
+                pair.setPadding(0, dp(i == 0 ? 8 : 0), 0, 0);
+            }
+            final String code = GameSettings.CODES[i];
+            TextView t = languages[i] = text(GameSettings.NAMES[i], 16, 0);
+            t.setTextColor(new ColorStateList(new int[][] { { android.R.attr.state_selected }, {} }, new int[] { BACK, LoadingView.CREAM }));
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setPadding(dp(14), 0, dp(14), 0);
+            StateListDrawable bg = new StateListDrawable();
+            bg.addState(new int[] { android.R.attr.state_selected, android.R.attr.state_focused }, shape(LoadingView.CREAM, FOCUS, 7));
+            bg.addState(new int[] { android.R.attr.state_selected }, shape(LoadingView.CREAM, 0, 7));
+            bg.addState(new int[] { android.R.attr.state_pressed }, shape(LINE, 0, 7));
+            bg.addState(new int[] { android.R.attr.state_focused }, shape(PANEL, FOCUS, 7));
+            t.setBackground(bg);
+            t.setFocusable(true);
+            t.setOnClickListener(v -> { setGameSetting(GameSettings.LANGUAGE, code); show(PAGE_MAIN); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
+            lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            pair.addView(t, lp);
+        }
+    }
+
     private void modsPage(LinearLayout p) {
         back(p, R.string.hdr_mods);
         modList = column();
@@ -258,6 +282,9 @@ public class Launcher extends Activity {
 
     private void morePage(LinearLayout p, SharedPreferences prefs) {
         back(p, R.string.hdr_more);
+
+        iconSwitch = toggle(GameIcon.on(this));
+        row(p, R.string.hdr_icon, text(getString(R.string.icon_help), 12.5f, DIM), v -> switchIcon(), iconSwitch);
 
         // 4 steps: 960 px for Adreno 610 / Mali-G57 up to the screen's own resolution
         p.addView(sectionHeader(getString(R.string.hdr_render_res)));
@@ -304,6 +331,51 @@ public class Launcher extends Activity {
         p.addView(help);
     }
 
+    // ---- the game's own icon, see GameIcon
+
+    private void switchIcon() {
+        ui.removeCallbacks(iconTick);
+        if (GameIcon.on(this)) {
+            GameIcon.off(this);
+            restartMenu();
+            return;
+        }
+        if (GameIcon.asking(this)) return;
+        File exe = new File(gameDir(this), "Mewgenics.exe");
+        int bad = exe.isFile() ? GameIcon.ask(this, exe) : R.string.icon_no_game;
+        if (bad != 0) { status.setText(bad); return; }
+        iconSwitch.setChecked(true);
+        askedAway = false;
+        iconSince = android.os.SystemClock.uptimeMillis();
+        ui.postDelayed(iconTick, 400);
+    }
+
+    private long iconSince;
+
+    /** Most home screens put a question over the menu, some just add the icon. None says when the player answers "no". */
+    private final Runnable iconTick = new Runnable() {
+        @Override public void run() {
+            if (!GameIcon.asking(Launcher.this)) return;
+            if (GameIcon.isPinned(Launcher.this)) {
+                GameIcon.finish(Launcher.this);
+                restartMenu();
+            } else if (android.os.SystemClock.uptimeMillis() - iconSince < (askedAway ? 1500 : 6000)) {
+                ui.postDelayed(this, 300);
+            } else {
+                GameIcon.cancel(Launcher.this);
+                iconSwitch.setChecked(false);
+            }
+        }
+    };
+
+    /** About 10 seconds after an icon is gone, Android closes the task that was opened from it, with the game if it runs there.
+     *  So the menu goes on in a new task that belongs to no icon. */
+    private void restartMenu() {
+        startActivity(new Intent(ACTION_MENU).setClass(this, Menu.class).putExtra("page", PAGE_MORE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
+        finishAndRemoveTask();
+    }
+
     private void show(int which) {
         shown = which;
         for (int i = 0; i < page.length; i++) page[i].setVisibility(i == which ? View.VISIBLE : View.GONE);
@@ -321,10 +393,10 @@ public class Launcher extends Activity {
             ShortcutManager sm = getSystemService(ShortcutManager.class);
             if (sm == null) return;
             if (!on) { sm.removeAllDynamicShortcuts(); return; }
-            Intent i = new Intent(ACTION_MENU).setClass(this, Launcher.class);
+            Intent i = new Intent(ACTION_MENU).setClass(this, Menu.class);
             sm.setDynamicShortcuts(java.util.Collections.singletonList(new ShortcutInfo.Builder(this, "menu")
-                    .setShortLabel(getString(R.string.shortcut_menu))
-                    .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher)).setIntent(i).build()));
+                    .setShortLabel(getString(R.string.shortcut_menu)).setActivity(GameIcon.current(this))
+                    .setIcon(Icon.createWithResource(this, GameIcon.on(this) ? R.mipmap.ic_black : R.mipmap.ic_launcher)).setIntent(i).build()));
         } catch (RuntimeException ignored) { }      // the home screen may refuse; the switch itself still works
     }
 
@@ -419,7 +491,7 @@ public class Launcher extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setMinimumHeight(dp(54));
-        r.setPadding(dp(4), dp(7), dp(4), dp(7));
+        r.setPadding(0, dp(7), 0, dp(7));
         LinearLayout words = column();
         TextView n = text(getString(name), 16, LoadingView.CREAM);
         n.setTypeface(Typeface.DEFAULT_BOLD);
@@ -472,6 +544,8 @@ public class Launcher extends Activity {
     private void refreshGameSettings() {
         int i = java.util.Arrays.asList(CAPS).indexOf(GameSettings.frameCap(userDir(this)));
         for (int k = 0; k < fps.length; k++) fps[k].setSelected(k == i);
+        int l = java.util.Arrays.asList(GameSettings.CODES).indexOf(GameSettings.language(userDir(this)));
+        for (int k = 0; k < languages.length; k++) languages[k].setSelected(k == l);
         language.setText(GameSettings.name(GameSettings.language(userDir(this))));
     }
 
@@ -546,11 +620,18 @@ public class Launcher extends Activity {
         super.onResume();
         if (play != null && importer == null && !addingMod) refresh();
         if (play != null && (preparing || Prepare.running())) watchPrepare();
+        if (play != null && GameIcon.asking(this)) {
+            askedAway = true;
+            iconSince = android.os.SystemClock.uptimeMillis();
+            ui.removeCallbacks(iconTick);
+            ui.post(iconTick);
+        }
     }
 
     @Override protected void onPause() {
         super.onPause();
         ui.removeCallbacks(prepareTick);
+        ui.removeCallbacks(iconTick);
     }
 
     /** First start (or a new game file / code format): translate the game, then start it. */
