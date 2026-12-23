@@ -297,7 +297,7 @@ public class Launcher extends Activity {
     }
 
     private void setGameSetting(String key, String value) {
-        if (!GameSettings.put(userDir(this), key, value)) status.setText(R.string.settings_failed);
+        if (!GameSettings.put(userDir(this), key, value)) android.widget.Toast.makeText(this, R.string.settings_failed, android.widget.Toast.LENGTH_LONG).show();
         refreshGameSettings();
     }
 

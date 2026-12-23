@@ -36,11 +36,12 @@ final class GameSettings {
         return null;
     }
 
-    /** Sets one value and leaves every other line alone; the file is replaced only once the new one is complete. */
+    /** Sets one value and leaves every other line alone. The file is replaced only once the new one is complete, and never if
+     *  it is there but cannot be read: the rest of it would be lost. */
     static boolean put(File userDir, String key, String value) {
         File f = file(userDir);
         try {
-            String txt = f.isFile() ? read(f) : "";
+            String txt = Files.notExists(f.toPath()) ? "" : read(f);
             String eol = txt.contains("\r\n") ? "\r\n" : "\n", line = key + " " + value;
             StringBuilder out = new StringBuilder();
             boolean found = false;
