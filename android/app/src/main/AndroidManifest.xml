@@ -19,7 +19,7 @@
         <activity
             android:name=".Menu"
             android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:theme="@style/Black"
             android:screenOrientation="sensorLandscape" />
         <!-- The icons for the home screen, one of them on at a time (GameIcon). The first keeps the old name of the activity,
              so that icons already on a home screen stay there after an update. -->
@@ -51,7 +51,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:theme="@style/Black"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true" />
     </application>
