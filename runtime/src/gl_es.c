@@ -10,7 +10,10 @@
  *  - texture formats: unsized/BGRA/desktop-only combinations -> ES ones
  */
 #include "sdl_bridge.h"
+#include <errno.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #define BCDEC_IMPLEMENTATION
 #include "../../third_party/stb/bcdec.h"
 
@@ -43,10 +46,64 @@ static void es_glCreateShader(CPU *c)
     if (id < MAX_SH) g_sh_type[id] = (uint16_t)t;
     RET(id);
 }
+
+/* The translations are kept in <user>/shaders-<version>: glslang and SPIRV-Cross need 5-20 ms for each of the game's shaders,
+ * at every start and on the game thread. The driver keeps what it compiles from them by itself. Raise the version when
+ * glsl_xlate.cpp gives something else than before. W64_NO_SHADER_CACHE=1 turns it off. (The idea of keeping shaders is from
+ * MaximilianoCortes/mewdroid-DS.) */
+#define XLATE_VERSION 1
+static uint64_t fnv64(uint64_t h, const char *p, size_t n) { while (n--) h = (h ^ (uint8_t)*p++) * 0x100000001b3ull; return h; }
+static int shader_file(char *fn, size_t max, const char *src, int type)
+{
+    static int on = -1;
+    if (on < 0) {
+        on = !getenv("W64_NO_SHADER_CACHE") && w64_userdir[0];
+        snprintf(fn, max, "%s/shaders-%d", w64_userdir, XLATE_VERSION);
+        if (on && mkdir(fn, 0775) && errno != EEXIST) on = 0;
+    }
+    size_t n = strlen(src);
+    uint64_t a = fnv64(0xcbf29ce484222325ull ^ (uint64_t)type, src, n), b = fnv64(a * 31 + n, src, n);
+    snprintf(fn, max, "%s/shaders-%d/%016llx%016llx", w64_userdir, XLATE_VERSION, (unsigned long long)a, (unsigned long long)b);
+    return on;
+}
+static char *shader_load(const char *fn)
+{
+    FILE *f = fopen(fn, "rb");
+    if (!f) return NULL;
+    char *r = NULL;
+    long n = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+    if (n > 1 && n < (1 << 24) && (r = malloc((size_t)n + 1))) {
+        rewind(f);
+        size_t got = fread(r, 1, (size_t)n, f);
+        r[got] = 0;
+        if (got != (size_t)n || r[n - 1] != '\n' || strncmp(r, "#version", 8)) { free(r); r = NULL; }     /* cut short */
+    }
+    fclose(f);
+    return r;
+}
+static void shader_save(const char *fn, const char *text)
+{
+    char tmp[1200];
+    snprintf(tmp, sizeof tmp, "%s.tmp", fn);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return;
+    size_t n = strlen(text);
+    int ok = fwrite(text, 1, n, f) == n;
+    ok = !fclose(f) && ok;
+    if (!ok || rename(tmp, fn)) unlink(tmp);
+}
+
 char *w64_gl_translate_shader(const char *src, uint32_t shader)
 {
     int type = shader < MAX_SH ? g_sh_type[shader] : 0;
-    char *r = w64_glsl_to_essl(src, type ? type : 0x8B31, 310);
+    if (!type) type = 0x8B31;
+    char fn[1100];
+    int keep = shader_file(fn, sizeof fn, src, type);
+    char *r = keep ? shader_load(fn) : NULL;
+    if (!r) {
+        r = w64_glsl_to_essl(src, type, 310);
+        if (r && keep) shader_save(fn, r);
+    }
     if (!r) {
         w64_log("[gl-es] shader %u (type %#x) not translated; source follows\n%s", shader, type, src);
         return NULL;
