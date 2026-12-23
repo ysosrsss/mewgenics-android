@@ -8,6 +8,7 @@
 #include "w64.h"
 #include <SDL3/SDL.h>
 #include <android/log.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
@@ -47,6 +48,29 @@ static void env_from_property(void)
     }
 }
 
+/* Mods (from MewDroid Duo): every folder in <game>/mods goes to the game with -modpaths, as the PC launcher does. Names that
+ * start with "_" (switched off) or contain a space (the arguments are split at spaces) are skipped. */
+static void mods_args(void)
+{
+    char dir[1100], arg[4096] = "";
+    snprintf(dir, sizeof dir, "%s/mods", w64_gamedir);
+    DIR *d = opendir(dir);
+    if (!d) return;
+    int n = 0;
+    for (struct dirent *e; (e = readdir(d)); ) {
+        char full[1400];
+        struct stat st;
+        if (e->d_name[0] == '.' || e->d_name[0] == '_') continue;
+        snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
+        if (stat(full, &st) || !S_ISDIR(st.st_mode)) continue;
+        size_t l = strlen(arg);
+        if (strchr(e->d_name, ' ') || l + strlen(e->d_name) + 32 > sizeof arg) { __android_log_print(ANDROID_LOG_WARN, "mew", "mod skipped: %s", e->d_name); continue; }
+        snprintf(arg + l, sizeof arg - l, "%sC:\\Game\\mods\\%s", n++ ? " " : "-modpaths ", e->d_name);
+    }
+    closedir(d);
+    if (n) setenv("W64_ARGS", arg, 1);
+}
+
 static char g_exe[1100];
 static int g_rc;
 static void *game_thread(void *arg)
@@ -76,13 +100,23 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     if (argc > 2) snprintf(w64_userdir, sizeof w64_userdir, "%s", argv[2]);
     else default_dir(w64_userdir, sizeof w64_userdir, "user");
     mkdir(w64_userdir, 0777);
+    mods_args();
     char logp[1200];
     snprintf(logp, sizeof logp, "%s/runtime.log", w64_userdir);
+    /* the logs of the five starts before this one stay: runtime-1.log is the last one, runtime-5.log the oldest */
+    for (int i = 5; i >= 1; i--) {
+        char from[1200], to[1200];
+        if (i == 1) snprintf(from, sizeof from, "%s", logp);
+        else snprintf(from, sizeof from, "%s/runtime-%d.log", w64_userdir, i - 1);
+        snprintf(to, sizeof to, "%s/runtime-%d.log", w64_userdir, i);
+        rename(from, to);
+    }
     unlink(logp);
     setenv("W64_LOGFILE", logp, 0);
     if (getenv("W64_TRACE")) w64_trace = atoi(getenv("W64_TRACE"));
     if (getenv("W64_GLCHECK")) w64_glcheck = 1;
     w64_gles = 1;
+    if (getenv("W64_ARGS")) w64_log("[mods] %s", getenv("W64_ARGS"));
     if (chdir(w64_gamedir)) {}
     snprintf(g_exe, sizeof g_exe, "%s/Mewgenics.exe", w64_gamedir);
     w64_log("[android] game %s user %s", w64_gamedir, w64_userdir);

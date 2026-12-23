@@ -67,8 +67,15 @@ public class Launcher extends Activity {
 
     private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
 
+    /** Android may close the app while the file picker is open: without the slot, the export would take slot 1. */
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("exportSlot", pendingExportSlot);
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (b != null) pendingExportSlot = b.getInt("exportSlot");
         // Relaunched from the home screen while the game runs further up the same task: show the game.
         if (!isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction())
                 && getIntent().hasCategory(Intent.CATEGORY_LAUNCHER)) {
