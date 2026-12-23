@@ -36,7 +36,7 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
 static void *timeout_thread(void *arg)
 {
     int secs = (int)(intptr_t)arg;
-    sleep((unsigned)secs);
+    for (unsigned left = (unsigned)secs; left; ) left = sleep(left);     /* the CPU profiler's signals cut it short */
     w64_log("[host] timeout after %d s", secs);
     w64_shutdown(0);
     return NULL;

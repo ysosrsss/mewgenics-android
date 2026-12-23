@@ -916,8 +916,108 @@ static void *profiler(void *arg)
     return NULL;
 }
 
+/* ---- CPU profile of all threads (W64_PROF_CPU=<seconds per report>) ----
+ * The profiler above shows where threads ARE, waiting included, and knows a worker only by its last import. Here the system
+ * interrupts whichever thread is running for every 4 ms or so of CPU time the process uses, so only real work counts. */
+#include <sys/time.h>
+#define CPUP_N 65536
+static struct { uint64_t pc; pid_t tid; } g_cpup[CPUP_N];
+static uint32_t g_cpup_w;
+static int g_cpup_raw = -1;     /* W64_PROF_RAW=<file>: every sample with the top of its stack, to find the callers offline */
+static void cpup_sig(int sig, siginfo_t *si, void *uc_)
+{
+    (void)sig; (void)si;
+    int e = errno;
+    ucontext_t *uc = uc_;
+    uint64_t pc = 0;
+#if defined(__aarch64__)
+    pc = (uint64_t)uc->uc_mcontext.pc;
+#elif defined(__x86_64__)
+    pc = (uint64_t)uc->uc_mcontext.gregs[REG_RIP];
+#else
+    (void)uc;
+#endif
+    uint32_t i = __atomic_fetch_add(&g_cpup_w, 1, __ATOMIC_RELAXED) % CPUP_N;
+    g_cpup[i].tid = (pid_t)syscall(SYS_gettid);
+#if defined(__x86_64__)
+    if (g_cpup_raw >= 0) {
+        uint64_t b[64] = { pc, (uint64_t)g_cpup[i].tid };
+        memcpy(b + 2, (void *)(uintptr_t)uc->uc_mcontext.gregs[REG_RSP], 62 * 8);
+        syscall(SYS_write, g_cpup_raw, b, sizeof b);
+    }
+#endif
+    __atomic_store_n(&g_cpup[i].pc, pc, __ATOMIC_RELEASE);
+    errno = e;
+}
+static void *cpu_profiler(void *arg)
+{
+    int secs = (int)(intptr_t)arg;
+    struct sigaction sa = { 0 };
+    sa.sa_sigaction = cpup_sig;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+    sigaction(SIGPROF, &sa, NULL);
+    if (getenv("W64_PROF_RAW")) {
+        char fn[1100], b[4096]; ssize_t n;
+        snprintf(fn, sizeof fn, "%s.maps", getenv("W64_PROF_RAW"));
+        int in = open("/proc/self/maps", O_RDONLY), out = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        while (in >= 0 && out >= 0 && (n = read(in, b, sizeof b)) > 0) if (write(out, b, (size_t)n) != n) break;
+        close(in); close(out);
+        g_cpup_raw = open(getenv("W64_PROF_RAW"), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0666);
+    }
+    struct itimerval it = { { 0, 2000 }, { 0, 2000 } };
+    setitimer(ITIMER_PROF, &it, NULL);
+    static struct { pid_t tid; uint32_t n; } th[256];
+    int nth = 0;
+    uint32_t r = 0;
+    uint64_t last = w64_now_ns(), total = 0, cpu0 = 0;
+    for (;;) {
+        usleep(50000);
+        uint32_t w = __atomic_load_n(&g_cpup_w, __ATOMIC_ACQUIRE);
+        for (; r != w; r++) {
+            uint64_t pc = __atomic_exchange_n(&g_cpup[r % CPUP_N].pc, 0, __ATOMIC_ACQUIRE);
+            if (!pc) continue;
+            pid_t tid = g_cpup[r % CPUP_N].tid;
+            uint64_t va = 0;
+#ifdef W64_LAZY_JIT
+            va = w64_jit_va_of_pc(pc);
+#endif
+            prof_add(va ? va : prof_host_key(pc)); total++;
+            int k = 0;
+            while (k < nth && th[k].tid != tid) k++;
+            if (k == nth && nth < 256) { th[nth].tid = tid; th[nth++].n = 0; }
+            if (k < 256) th[k].n++;
+        }
+        uint64_t now = w64_now_ns();
+        if (now - last < (uint64_t)secs * 1000000000ull) continue;
+        struct timespec ts;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+        uint64_t cpu = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+        w64_log("[cpu] %.1f cores busy, %llu samples", (double)(cpu - cpu0) / (double)(now - last), (unsigned long long)total);
+        for (int j = 0; j < 8; j++) {
+            int b = -1;
+            for (int k = 0; k < nth; k++) if (th[k].n && (b < 0 || th[k].n > th[b].n)) b = k;
+            if (b < 0 || th[b].n * 50 < total) break;
+            char cm[32] = "", fn[64];
+            snprintf(fn, sizeof fn, "/proc/self/task/%d/comm", (int)th[b].tid);
+            FILE *f = fopen(fn, "r");
+            if (f) { if (fgets(cm, sizeof cm, f)) cm[strcspn(cm, "\n")] = 0; fclose(f); }
+            w64_log("[cpu] thread %d %s%s: %.1f%%", (int)th[b].tid, cm, th[b].tid == w64_render_tid ? " (game)" : "", 100.0 * th[b].n / (double)total);
+            th[b].n = 0;
+        }
+        nth = 0;
+        prof_report(g_prof, total, 20);
+        memset(g_prof, 0, sizeof g_prof);
+        last = now; cpu0 = cpu; total = 0;
+    }
+    return NULL;
+}
+
 int w64_run_entry(void)
 {
+    if (getenv("W64_PROF_CPU")) {
+        int n = atoi(getenv("W64_PROF_CPU"));
+        pthread_t th; pthread_create(&th, NULL, cpu_profiler, (void *)(intptr_t)(n > 0 ? n : 5));
+    } else
     if (getenv("W64_PROF")) { pthread_t th; pthread_create(&th, NULL, profiler, NULL); }
     if (getenv("W64_WATCH")) { pthread_t th; pthread_create(&th, NULL, watchdog, (void *)(intptr_t)atoi(getenv("W64_WATCH"))); }
     CPU *c = calloc(1, sizeof(CPU));
