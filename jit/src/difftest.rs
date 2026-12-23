@@ -5,6 +5,7 @@
 use crate::cpu::*;
 use crate::decoder::{DecodedFunction, MappedPe};
 use crate::lower;
+use crate::snippets::{decoded, run_jit, same, Record};
 use iced_x86::{CpuidFeature, Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKind, Register};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -93,27 +94,6 @@ fn native(buf: *mut u8, body: &[u8], regs: &[u64; 16], xmm: &[[u8; 16]; 16]) -> 
     }
 }
 
-fn run_jit(arena: &crate::arena::WxArena, d: &DecodedFunction, regs: &[u64; 16], xmm: &[[u8; 16]; 16]) -> Result<([u64; 16], [[u8; 16]; 16]), String> {
-    let code = lower::compile_function(d, 0, true)?;
-    let mut bytes = code.bytes;
-    lower::patch_relocs(&mut bytes, &code.relocs)?;
-    let f: SeNtFn64 = unsafe { core::mem::transmute(arena.emit(&bytes)?) };
-    let mut c: Box<SeCpu> = unsafe { Box::new(core::mem::zeroed()) };
-    let stack = [0x1234u64; 64];
-    c.r = *regs;
-    c.r[4] = stack[32..].as_ptr() as u64;
-    c.xmm = *xmm;
-    c.mxcsr = 0x1f80;
-    c.flags = 2;
-    let rc = f(&mut *c);
-    if rc != SE_OK || c.rip != 0x1234 || c.r[4] != stack[33..].as_ptr() as u64 {
-        return Err(format!("rc={rc} rip={:x}", c.rip));
-    }
-    let mut r = c.r;
-    r[4] = regs[4];
-    Ok((r, c.xmm))
-}
-
 #[test]
 fn mmx_forms_stop_without_breaking_pretranslation() {
     for (bytes, mmx) in [
@@ -148,6 +128,7 @@ fn game_code_matches_the_processor() {
     let want: usize = std::env::var("MEW_SNIPPETS").ok().and_then(|v| v.parse().ok()).unwrap_or(20000);
     let hard = std::env::var("MEW_HARD").is_ok();
     let (mut done, mut bad) = (0, 0);
+    let mut record: Vec<u8> = [pe.code_lo, pe.code_hi].iter().flat_map(|v| v.to_le_bytes()).collect();
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     let mut guilty: BTreeMap<String, usize> = BTreeMap::new();
     let mut missing: BTreeMap<String, usize> = BTreeMap::new();
@@ -207,30 +188,11 @@ fn game_code_matches_the_processor() {
             v
         });
         let check = |body: &[u8]| -> Result<Result<(), String>, String> {
-            let mut full = body.to_vec();
-            full.push(0xc3);
-            let mut dec = Decoder::with_ip(64, &full, lo, DecoderOptions::NONE);
-            let ins: BTreeMap<u64, Instruction> = dec.iter().map(|i| (i.ip(), i)).collect();
-            let d = DecodedFunction {
-                entry: lo, bound_lo: lo, bound_hi: lo + full.len() as u64, instructions: ins, block_starts: BTreeSet::from([lo]),
-                switches: HashMap::new(), tails: Default::default(), code_lo: pe.code_lo, code_hi: pe.code_hi,
-            };
+            let d = decoded(lo, body, pe.code_lo, pe.code_hi);
             let a = native(buf, body, &regs, &xmm);
             let b = run_jit(&arena, &d, &regs, &xmm)?;
-            for i in 0..16 {
-                if a.0[i] != b.0[i] {
-                    return Ok(Err(format!("r{i}: {:x} / {:x}", a.0[i], b.0[i])));
-                }
-                // which NaN an operation gives is not defined the same way on every processor
-                let same = a.1[i] == b.1[i] || {
-                    let f = |v: &[u8; 16], k: usize| f32::from_le_bytes(v[k * 4..k * 4 + 4].try_into().unwrap());
-                    let g = |v: &[u8; 16], k: usize| f64::from_le_bytes(v[k * 8..k * 8 + 8].try_into().unwrap());
-                    (0..4).all(|k| f(&a.1[i], k).to_bits() == f(&b.1[i], k).to_bits() || (f(&a.1[i], k).is_nan() && f(&b.1[i], k).is_nan()))
-                        || (0..2).all(|k| g(&a.1[i], k).to_bits() == g(&b.1[i], k).to_bits() || (g(&a.1[i], k).is_nan() && g(&b.1[i], k).is_nan()))
-                };
-                if !same {
-                    return Ok(Err(format!("xmm{i}: {:02x?} / {:02x?}", a.1[i], b.1[i])));
-                }
+            if let Err(e) = same(&a, &b) {
+                return Ok(Err(e));
             }
             Ok(Ok(()))
         };
@@ -239,7 +201,7 @@ fn game_code_matches_the_processor() {
             *kinds.entry(k).or_default() += 1;
         }
         match check(&body) {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => record.extend(Record { lo, regs, xmm, after: native(buf, &body, &regs, &xmm), body: &body }.bytes()),
             Ok(Err(_)) => {
                 bad += 1;
                 // shrink it: drop instructions while it still fails
@@ -280,6 +242,10 @@ fn game_code_matches_the_processor() {
         eprintln!("{n:6} {k}");
     }
     eprintln!("not supported: {missing:?}");
+    // MEW_RECORD=file: the pieces and what this processor left, for an ARM64 run (snippets.rs)
+    if let Ok(p) = std::env::var("MEW_RECORD") {
+        std::fs::write(p, record).unwrap();
+    }
     assert_eq!(bad, 0);
 }
 

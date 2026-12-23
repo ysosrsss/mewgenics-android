@@ -19,6 +19,8 @@ mod difftest;
 mod functest;
 #[cfg(test)]
 mod linktest;
+#[cfg(test)]
+mod snippets;
 
 use crate::arena::{CodeTable, WxArena};
 use crate::cache::{DiskCache, FLAG_EH};
