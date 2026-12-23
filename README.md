@@ -16,7 +16,7 @@ have a device with two screens, use that one.
 | Picture frozen after coming back from another app | up to 0.4 × the time away | gone |
 | Mods folder, logs of the last five starts | no | yes |
 
-Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested by hand on one
+Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested on one
 phone, a OnePlus 12. Other devices should work, but are not tested: please open an issue with the log (**Export Log** on the
 start screen).
 
