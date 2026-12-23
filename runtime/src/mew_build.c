@@ -4,14 +4,14 @@
 const MewBuild *mew_build;
 
 const MewBuild mew_stable = {
-    .dxt5 = 0x140a24760, .tinfl = 0x140b8ff30,
+    .dxt5 = 0x140a24760, .tinfl = 0x140b8ff30, .make_sound = 0x14004eec0, .play_sound = 0x14095b770,
     .malloc = 0x140d6d1f8, .jmp_malloc = 0x140d4cb40, .realloc = 0x140d6d17c, .free = 0x140d6d140, .jmp_free = 0x140d4cb24,
     .strmap_find = 0x140124df0, .memcmp = 0x140dabee0, .memmove = 0x140dab860,
 };
 
 /* Butch Jobs, Steam build 27561992. Component IDs come from DeriveComponentWithBoilerplate RTTI. */
 static const MewBuild butch_jobs = {
-    .dxt5 = 0x140a455e0, .tinfl = 0x140bbc240,
+    .dxt5 = 0x140a455e0, .tinfl = 0x140bbc240, .make_sound = 0x14004f8d0, .play_sound = 0x14097ac50,
     .malloc = 0x140d99508, .jmp_malloc = 0x140d78e50, .realloc = 0x140d9948c, .free = 0x140d99450, .jmp_free = 0x140d78e34,
     .strmap_find = 0x14012a200, .memcmp = 0x140dd81f0, .memmove = 0x140dd7b70,
 };

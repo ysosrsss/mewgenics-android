@@ -4,6 +4,7 @@
 
 typedef struct {
     uint64_t dxt5, tinfl;
+    uint64_t make_sound, play_sound;                       /* w64_jit.c, null guards */
     uint64_t malloc, jmp_malloc, realloc, free, jmp_free, strmap_find, memcmp, memmove;    /* w64_jit.c, install_natives */
 } MewBuild;
 

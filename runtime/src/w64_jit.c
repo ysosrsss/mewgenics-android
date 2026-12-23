@@ -83,6 +83,9 @@ _Static_assert(offsetof(SeCpu, mxcsr) == 500, "SeCpu.mxcsr offset mismatch");
 extern void w64_jit_set_eh_hook(void *eh_call_fn);
 extern void w64_jit_set_log_hook(void *log_fn);
 extern void w64_jit_skip_va(uint64_t va);
+extern void w64_jit_set_entry_hook(void *entry_hook_fn);
+extern void w64_jit_clear_hooks(void);
+extern void w64_jit_hook_va(uint64_t va);
 extern const void *w64_jit_call_table(void);
 extern void w64_jit_no_direct(uint64_t va);
 extern const void *w64_jit_native(uint64_t va, SeNtFn64 f);
@@ -221,6 +224,31 @@ static void skip_override_cb(uint64_t va)
     w64_jit_skip_va(va);
 }
 
+/* ---- Null guards (found by MewDroid Duo) ----
+ * A bug of the game itself: at the end of the night the adventure box picks up a cat that falls onto it and plays
+ * "Cat_Placed_In_Box" on it. A cat that is in no scene yet gives make_sound a null scene (it reads [0+0x4b0]), and play_sound
+ * then gets no object either. With a null first argument both return 0 instead, as make_sound does when it makes nothing:
+ * the cat goes into the box without the sound. */
+static int32_t jit_null_guard(SeCpu *sc, uint64_t va)
+{
+    if (sc->r[1]) return 0;                             /* there is an object: run the game's function */
+    static int n;
+    if (n < 30) { n++; w64_log("[null] %#llx called without an object: skipped (caller %#llx)", (unsigned long long)va, (unsigned long long)rd64(sc->r[4])); }
+    sc->r[0] = 0;
+    sc->rip = rd64(sc->r[4]);
+    sc->r[4] += 8;
+    return 1;
+}
+/* before translating: the check is part of the translated code of these two functions */
+static void install_null_guards(const MewBuild *build)
+{
+    w64_jit_clear_hooks();
+    if (!build) return;
+    w64_jit_set_entry_hook((void *)(uintptr_t)jit_null_guard);
+    w64_jit_hook_va(build->make_sound);
+    w64_jit_hook_va(build->play_sound);
+}
+
 /* ---- malloc, free and realloc of the game's CRT, called straight from translated code ----
  * They only wrap HeapAlloc, HeapFree and HeapReAlloc. Going there takes two or three guest calls, a full register copy each way and
  * the import dispatch. Same heap, so blocks mix freely with HeapAlloc's. */
@@ -312,6 +340,16 @@ static void install_natives(void)
 int mew_pretranslate(const uint8_t *exe, size_t len, const char *cache_dir, int threads,
                      int32_t (*progress)(void *, int32_t, int32_t), void *ctx)
 {
+    uint32_t pe, entry, size, timestamp;
+    uint64_t base;
+    if (len < 4096) return -2;
+    memcpy(&pe, exe + 0x3c, 4);
+    if (pe > 3000) return -2;
+    memcpy(&timestamp, exe + pe + 8, 4);
+    memcpy(&entry, exe + pe + 24 + 16, 4);
+    memcpy(&base, exe + pe + 24 + 24, 8);
+    memcpy(&size, exe + pe + 24 + 56, 4);
+    install_null_guards(mew_identify(base, size, entry, timestamp));
     return w64_jit_pretranslate(exe, len, cache_dir, threads, progress, ctx);
 }
 
@@ -326,6 +364,7 @@ int w64_jit_setup(const char *userdir)
     w64_jit_set_log_hook((void *)(uintptr_t)jit_log_cb);
     w64_jit_set_eh_hook((void *)(uintptr_t)w64_jit_eh_call);
     w64_for_each_override(skip_override_cb);
+    install_null_guards(mew_build);
     announce_natives();
 #ifdef __ANDROID__
     char chk[92] = "";
