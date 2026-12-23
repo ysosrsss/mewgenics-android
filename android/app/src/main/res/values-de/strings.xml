@@ -29,6 +29,7 @@
     <string name="source_plum_hub">von Plum Hub</string>
     <string name="status_jit_cache_ready">JIT-Cache bereit (%1$.1f MB).</string>
     <string name="status_jit_first_run">Lazy JIT: Der erste Start kompiliert Spielfunktionen direkt auf dem Gerät in den Cache.</string>
+    <string name="status_loading">Wird geladen …</string>
     <string name="status_preparing">Das Spiel wird für dieses Gerät vorbereitet: %1$d %%. Nur einmal, bis zu einigen Minuten.</string>
     <string name="status_jit_cleared">JIT-Cache geleert (%1$d Dateien). Wird beim nächsten Start neu erstellt.</string>
     <string name="status_no_data">Noch keine Spieldaten. Bitte importieren.</string>

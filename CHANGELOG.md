@@ -11,6 +11,7 @@ New here:
   background.
 - **Fix: a stutter every few seconds.** The game adds new shapes to one 80 MB buffer; for 160 bytes the Adreno driver copied all
   of it (37 ms). Such writes now go through a small staging buffer.
+- A loading screen in place of the black one while the game starts.
 
 From [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by espi0207, without its second screen, menu and look:
 - **Its faster JIT (0.5.0).** The whole game is translated once before the first start (11 s on a OnePlus 12, with a progress
