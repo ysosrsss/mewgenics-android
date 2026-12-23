@@ -9,6 +9,7 @@
          plain 64-bit integers; tagged pointers (top byte) would leak into its arithmetic. -->
     <application
         android:label="Mewgenics"
+        android:appCategory="game"
         android:icon="@mipmap/ic_launcher"
         android:extractNativeLibs="true"
         android:largeHeap="true"
