@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — 2026-12-23
+- **An icon of your choice on the home screen:** "Choose icon" in the start menu takes the one of the game out of your own
+  `Mewgenics.exe`, or any picture on the phone. Android keeps the app's own icon in the list of apps.
+
+The runtime is the one of 0.4.0.
+
 ## 0.4.1 — 2026-12-23
 - **Frame rate limit in the start menu:** 30, 60 or no limit. On a slower phone a steady 30 looks better than a rate that jumps,
   and the phone stays cooler. A new installation starts with 60; one that has run before keeps what it has.
