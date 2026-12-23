@@ -324,7 +324,7 @@ public class Launcher extends Activity {
         File exe = new File(gameDir(this), "Mewgenics.exe");
         if (picture == null && !exe.isFile()) msg = R.string.icon_no_game;
         else try {
-            msg = GameIcon.pin(this, picture == null ? GameIcon.fromExe(exe) : GameIcon.fromPicture(getContentResolver(), picture));
+            msg = GameIcon.pin(this, picture == null ? GameIcon.fromExe(exe) : GameIcon.fromPicture(getContentResolver(), picture), picture == null);
         } catch (java.io.IOException | RuntimeException e) {
             android.util.Log.w("Mewgenics", "icon: " + e);
             msg = R.string.icon_failed;

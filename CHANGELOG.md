@@ -3,6 +3,7 @@
 ## 0.4.2 — 2026-12-23
 - **An icon of your choice on the home screen:** "Choose icon" in the start menu takes the one of the game out of your own
   `Mewgenics.exe`, or any picture on the phone. Android keeps the app's own icon in the list of apps.
+- A new icon for the app itself, a dripping paw. It fills its place; before, phones put the cat small into a white square.
 
 The runtime is the one of 0.4.0.
 

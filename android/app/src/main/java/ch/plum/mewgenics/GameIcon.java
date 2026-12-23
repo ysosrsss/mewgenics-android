@@ -114,28 +114,44 @@ final class GameIcon {
 
     /** What the launcher cuts its shape from: 108 units, of which it shows the middle 72. The picture fills those, and the
      *  colour of its upper edge the rest, also behind transparent corners. */
-    static Bitmap adaptive(Bitmap b) {
-        final int full = 432, shown = 288;
+    private static Bitmap adaptive(Bitmap b, boolean fromExe) {
+        final int full = 432, shown = fromExe ? 252 : 288;      // the game's paw reaches the edges: room for round shapes
         int side = Math.min(b.getWidth(), b.getHeight()), x = (b.getWidth() - side) / 2, y = (b.getHeight() - side) / 2;
         int edge = b.getPixel(x + side / 2, y + side / 50);
         Bitmap out = Bitmap.createBitmap(full, full, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         c.drawColor(Color.alpha(edge) > 200 ? edge | 0xff000000 : Color.rgb(13, 10, 15));
         int m = (full - shown) / 2;
+        if (fromExe) b = withoutRim(b, Color.alpha(edge) > 200 ? edge | 0xff000000 : Color.rgb(13, 10, 15));
         c.drawBitmap(b, new Rect(x, y, x + side, y + side), new Rect(m, m, m + shown, m + shown),
                 new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
         return out;
     }
 
+    /** The game's icon has its own rounded corners with a thin light rim, which would show as a line inside the launcher's
+     *  shape: everything within 4 pixels of a see-through one takes the background colour. */
+    private static Bitmap withoutRim(Bitmap b, int color) {
+        final int w = b.getWidth(), h = b.getHeight(), r = 4;
+        int[] in = new int[w * h];
+        b.getPixels(in, 0, w, 0, 0, w, h);
+        int[] out = in.clone();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            boolean rim = x < r || y < r || x >= w - r || y >= h - r;
+            for (int v = y - r; v <= y + r && !rim; v++) for (int u = x - r; u <= x + r && !rim; u++) rim = Color.alpha(in[v * w + u]) < 250;
+            if (rim) out[y * w + x] = color;
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
+    }
+
     /** Asks the home screen to add the icon, or gives the one already there the new picture. Returns what to tell the player. */
-    static int pin(Activity a, Bitmap picture) {
+    static int pin(Activity a, Bitmap picture, boolean fromExe) {
         ShortcutManager sm = a.getSystemService(ShortcutManager.class);
         if (sm == null || !sm.isRequestPinShortcutSupported()) return R.string.icon_unsupported;
         // the same intent as the app's own icon: a running game comes to the front instead of being started again
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(a, Launcher.class)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         ShortcutInfo s = new ShortcutInfo.Builder(a, ID).setShortLabel(a.getString(R.string.app_name))
-                .setIcon(Icon.createWithAdaptiveBitmap(adaptive(picture))).setIntent(i).build();
+                .setIcon(Icon.createWithAdaptiveBitmap(adaptive(picture, fromExe))).setIntent(i).build();
         for (ShortcutInfo p : sm.getPinnedShortcuts())
             if (ID.equals(p.getId()) && p.isEnabled())
                 return sm.updateShortcuts(Collections.singletonList(s)) ? R.string.icon_changed : R.string.icon_failed;
