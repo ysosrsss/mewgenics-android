@@ -22,9 +22,9 @@ import java.util.Locale;
  * Import and export Mewgenics PC save files (steamcampaign01.sav .. steamcampaign03.sav).
  *
  * On Windows Steam, saves live in %APPDATA%\Glaiel Games\Mewgenics\<SteamID64>\saves\.
- * This port uses fake SteamID 76561197960265729 (0x0110000100000001). On import, we validate
- * the SQLite3 database, back up any existing save in the target slot, remove stale WAL/SHM
- * sidecars, and align properties.owner_steamid so any Steam account's save loads seamlessly.
+ * This port uses fake SteamID 76561197960265729 (0x0110000100000001); the game loads the saves of
+ * any Steam account. On import, we validate the SQLite3 database on a copy, back up any existing
+ * save in the target slot, remove stale WAL/SHM sidecars, and store the file byte for byte.
  */
 final class SaveManager {
     static final String STEAM_ID = "76561197960265729";
@@ -90,6 +90,7 @@ final class SaveManager {
         dir.mkdirs();
         File target = slotFile(userDir, slotIndex);
         File tmp = new File(dir, target.getName() + ".import_tmp");
+        File work = new File(ctx.getCacheDir(), target.getName() + ".import");
         try {
             try (InputStream in = cr.openInputStream(srcUri)) {
                 if (in == null) return new Result(false, ctx.getString(R.string.save_err_open));
@@ -107,21 +108,17 @@ final class SaveManager {
                 }
             }
 
-            // Validate Mewgenics tables & align owner_steamid to the port's SteamID
-            String alignNote = "";
-            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)) {
-                boolean hasProps = tableExists(db, "properties");
-                boolean hasCats = tableExists(db, "cats");
-                if (!hasProps && !hasCats) {
+            // Validate it on a copy: Android deletes a database that it takes for corrupt
+            readableCopy(tmp, work);
+            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(work.getPath(), null,
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
+                if (!tableExists(db, "properties") && !tableExists(db, "cats")) {
                     tmp.delete();
                     return new Result(false, ctx.getString(R.string.save_err_no_tables));
                 }
-                if (hasProps) {
-                    db.execSQL("INSERT OR REPLACE INTO properties(key, data) VALUES('owner_steamid', ?)", new Object[] { STEAM_ID });
-                    alignNote = ctx.getString(R.string.save_steamid_aligned);
+                try (Cursor c = db.rawQuery("PRAGMA quick_check(1)", null)) {
+                    if (!c.moveToFirst() || !"ok".equals(c.getString(0))) throw new IOException(c.getCount() > 0 ? c.getString(0) : "quick_check");
                 }
-                // Force DELETE journal mode so no stray -wal/-shm sidecars remain
-                try (Cursor c = db.rawQuery("PRAGMA journal_mode=DELETE", null)) { c.moveToFirst(); }
             } catch (Exception e) {
                 tmp.delete();
                 return new Result(false, ctx.getString(R.string.save_err_db, e.getMessage()));
@@ -140,9 +137,6 @@ final class SaveManager {
             new File(target.getPath() + "-wal").delete();
             new File(target.getPath() + "-shm").delete();
             new File(target.getPath() + "-journal").delete();
-            new File(tmp.getPath() + "-wal").delete();
-            new File(tmp.getPath() + "-shm").delete();
-            new File(tmp.getPath() + "-journal").delete();
 
             if (!tmp.renameTo(target)) {
                 target.delete();
@@ -152,11 +146,26 @@ final class SaveManager {
                 }
             }
             return new Result(true, ctx.getString(R.string.save_import_ok,
-                    slotIndex + 1, target.getName(), alignNote));
+                    slotIndex + 1, target.getName()));
         } catch (Exception e) {
             tmp.delete();
             return new Result(false, ctx.getString(R.string.save_import_failed, e.getMessage()));
+        } finally {
+            SQLiteDatabase.deleteDatabase(work);
         }
+    }
+
+    /** The game's tables are STRICT, which the system's SQLite only knows from Android 14 on: a copy with that word blanked out. */
+    private static void readableCopy(File sav, File copy) throws IOException {
+        byte[] raw = java.nio.file.Files.readAllBytes(sav.toPath());
+        byte[] pat = ") STRICT".getBytes(StandardCharsets.US_ASCII);
+        int lim = Math.min(raw.length - pat.length, 65536);
+        for (int i = 0; i <= lim; i++) {
+            int j = 0;
+            while (j < pat.length && raw[i + j] == pat[j]) j++;
+            if (j == pat.length) for (int k = 1; k < pat.length; k++) raw[i + k] = ' ';
+        }
+        java.nio.file.Files.write(copy.toPath(), raw);
     }
 
     static Result exportSave(Context ctx, ContentResolver cr, File userDir, int slotIndex, Uri dstUri) {

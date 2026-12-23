@@ -19,6 +19,7 @@ From [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by espi0207, witho
 - A missing file no longer costs a read of its folder (0.5.1): the game looks for its save's side files 480 times a second.
 - No crash when the adventure box picks up a cat at the end of the night (a bug of the game itself).
 - Mods: every folder in `files/game/mods/` is loaded.
+- Importing a PC save works on Android 13 and older too, and the system bars no longer stay over the game on Android 13.
 - The logs of the last five starts are kept; a save export can no longer pick the wrong slot.
 
 Also: declared as a game, so that the phone's game mode knows it.

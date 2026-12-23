@@ -64,10 +64,32 @@ public class MewActivity extends SDLActivity {
         boolean showPill = getIntent() != null && getIntent().hasExtra(Launcher.PREF_TOUCH_PILL)
                 ? getIntent().getBooleanExtra(Launcher.PREF_TOUCH_PILL, true)
                 : prefs.getBoolean(Launcher.PREF_TOUCH_PILL, true);
+        keepBarsHidden();
         applyRenderScale(renderMode);
         if (showPill) {
             installMousePill(prefs);
         }
+    }
+
+    /**
+     * SDL hides the system bars with the old view flags, and Android 13 drops those when the previous window (the start
+     * menu, a full-screen frontend) had the bars hidden already: the game then ran with both bars over it. Whenever the
+     * bars come back they are hidden again; a swipe from the edge still shows them for a moment.
+     */
+    private void keepBarsHidden() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        int bars = android.view.WindowInsets.Type.systemBars();
+        android.view.View decor = getWindow().getDecorView();
+        Runnable hide = () -> {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) return;
+            c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.hide(bars);
+        };
+        decor.setOnApplyWindowInsetsListener((v, in) -> {
+            if (in.isVisible(android.view.WindowInsets.Type.statusBars()) || in.isVisible(android.view.WindowInsets.Type.navigationBars())) v.post(hide);
+            return v.onApplyWindowInsets(in);
+        });
     }
 
     @Override protected void onResume() {
