@@ -44,6 +44,9 @@ public class Launcher extends Activity {
     private ProgressBar bar;
     private Button play, importBtn, clearJitBtn, importSaveBtn, exportSaveBtn, copyLogBtn, exportLogBtn, addModBtn;
     private LinearLayout modList;
+    private RadioGroup fpsGroup;
+    private Button langBtn;
+    private static final String[] CAPS = { "30", "60", "0" };
     private GameImporter importer;
     private int pendingExportSlot = 0;
     private boolean gameLaunched = false, preparing = false, addingMod = false;
@@ -206,6 +209,38 @@ public class Launcher extends Activity {
         });
         col.addView(resGroup);
 
+        // --- Frame rate limit and language: the game's own settings, see GameSettings ---
+        col.addView(sectionHeader(getString(R.string.hdr_fps)));
+        fpsGroup = new RadioGroup(this);
+        int[] capLabels = { R.string.fps_30, R.string.fps_60, R.string.fps_none };
+        for (int i = 0; i < CAPS.length; i++) {
+            final String cap = CAPS[i];
+            RadioButton rb = new RadioButton(this);
+            rb.setId(2000 + i);
+            rb.setText(capLabels[i]);
+            rb.setTextColor(Color.rgb(230, 230, 235));
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            rb.setOnClickListener(v -> setGameSetting(GameSettings.FRAME_CAP, cap));
+            fpsGroup.addView(rb);
+        }
+        col.addView(fpsGroup);
+
+        col.addView(sectionHeader(getString(R.string.hdr_language)));
+        langBtn = new Button(this);
+        langBtn.setAllCaps(false);
+        langBtn.setOnClickListener(v -> {
+            int now = java.util.Arrays.asList(GameSettings.CODES).indexOf(GameSettings.language(userDir(this)));
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.hdr_language)
+                    .setSingleChoiceItems(GameSettings.NAMES, now, (d, which) -> {
+                        d.dismiss();
+                        setGameSetting(GameSettings.LANGUAGE, GameSettings.CODES[which]);
+                    })
+                    .setNegativeButton(R.string.btn_cancel, null)
+                    .show();
+        });
+        col.addView(langBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         // --- Touch Mouse Helper Pill ---
         TextView touchHdr = sectionHeader(getString(R.string.hdr_touch));
         col.addView(touchHdr);
@@ -259,6 +294,18 @@ public class Launcher extends Activity {
         sv.addView(col);
         setContentView(sv);
         refresh();
+    }
+
+    private void setGameSetting(String key, String value) {
+        if (!GameSettings.put(userDir(this), key, value)) status.setText(R.string.settings_failed);
+        refreshGameSettings();
+    }
+
+    /** Read again after every return: the game writes the file too. A limit the menu does not offer leaves no choice ticked. */
+    private void refreshGameSettings() {
+        int i = java.util.Arrays.asList(CAPS).indexOf(GameSettings.frameCap(userDir(this)));
+        if (i < 0) fpsGroup.clearCheck(); else fpsGroup.check(2000 + i);
+        langBtn.setText(GameSettings.name(GameSettings.language(userDir(this))));
     }
 
     private void refreshMods() {
@@ -411,6 +458,7 @@ public class Launcher extends Activity {
             status.setText(R.string.status_no_data);
         }
         if (saveStatus != null) saveStatus.setText(SaveManager.allSlotsSummary(this, userDir(this)));
+        refreshGameSettings();
         refreshMods();
     }
 
@@ -446,6 +494,7 @@ public class Launcher extends Activity {
 
     private void launchGame() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        GameSettings.prepare(userDir(this));
         Intent i = new Intent(this, MewActivity.class);
         i.putExtra(PREF_RENDER_MODE, getRenderMode(prefs));
         i.putExtra(PREF_TOUCH_PILL, prefs.getBoolean(PREF_TOUCH_PILL, true));
@@ -463,7 +512,7 @@ public class Launcher extends Activity {
                 + ", mode=" + (BuildConfig.LAZY_JIT ? "Lazy JIT" : "AOT") + ")\n"
                 + "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
                 + " (Android " + android.os.Build.VERSION.RELEASE + ", SDK " + android.os.Build.VERSION.SDK_INT + ", ABI " + abi + ")\n"
-                + "Render Resolution: " + resLabel + " | Renderer: OpenGL ES 3.x (SDL3)\n"
+                + "Render Resolution: " + resLabel + " | Frame limit: " + GameSettings.frameCap(userDir(this)) + " | Renderer: OpenGL ES 3.x (SDL3)\n"
                 + "=============================\n";
     }
 

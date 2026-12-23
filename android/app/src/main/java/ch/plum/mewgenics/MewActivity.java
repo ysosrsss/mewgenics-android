@@ -57,6 +57,9 @@ public class MewActivity extends SDLActivity {
     }
 
     @Override protected void onCreate(Bundle b) {
+        // the time one frame may take, for the performance hint (gl_bridge.c)
+        try { android.system.Os.setenv("W64_FRAME_CAP", GameSettings.frameCap(Launcher.userDir(this)), true); }
+        catch (android.system.ErrnoException e) { android.util.Log.w("Mewgenics", "W64_FRAME_CAP: " + e); }
         super.onCreate(b);
         SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
         int renderMode = getIntent() != null && getIntent().hasExtra(Launcher.PREF_RENDER_MODE)

@@ -11,8 +11,8 @@ android {
         applicationId = System.getenv("MEW_APP_ID")?.ifEmpty { null } ?: "io.github.ysosrsss.mewgenics"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.4.0"
+        versionCode = 16
+        versionName = "0.4.1"
         ndk { abiFilters += "arm64-v8a" }
         val libMain = file("src/main/jniLibs/arm64-v8a/libmain.so")
         val isLazy = System.getenv("MEW_LAZY_JIT") == "1" ||

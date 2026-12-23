@@ -13,6 +13,12 @@
 
     <string name="hdr_saves">Saves (PC ↔ Android)</string>
     <string name="hdr_render_res">Render resolution</string>
+    <string name="hdr_fps">Frames per second</string>
+    <string name="fps_30">30 – steadier on slower phones, cooler, easier on the battery</string>
+    <string name="fps_60">60</string>
+    <string name="fps_none">No limit – up to the refresh rate of the screen, for fast phones</string>
+    <string name="hdr_language">Game language</string>
+    <string name="settings_failed">Could not change the settings of the game.</string>
     <string name="hdr_touch">Touch controls</string>
 
     <string name="res_low">Ultra-Performance (max. 960 px width – best FPS on entry-level GPUs)</string>
