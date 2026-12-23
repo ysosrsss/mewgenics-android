@@ -1,18 +1,13 @@
 # Changelog
 
-## 0.4.2 — 2026-12-23
-- **An icon of your choice on the home screen:** "Choose icon" in the start menu takes the one of the game out of your own
-  `Mewgenics.exe`, or any picture on the phone. Android keeps the app's own icon in the list of apps.
-- A new icon for the app itself, a dripping paw. It fills its place; before, phones put the cat small into a white square.
-
-The runtime is the one of 0.4.0.
-
 ## 0.4.1 — 2026-12-23
 - **Frame rate limit in the start menu:** 30, 60 or no limit. On a slower phone a steady 30 looks better than a rate that jumps,
   and the phone stays cooler. A new installation starts with 60; one that has run before keeps what it has.
 - **The game's language in the start menu**, all ten of them. A new installation starts in the language of the phone if the game
   has it.
 - Exported logs name the frame rate limit.
+- A new icon, a dripping paw. It fills its place; before, phones put the cat small into a white square. (Added a few hours after
+  the release: the first file of 0.4.1 still has the cat, nothing else is different.)
 
 Both are the game's own settings (`settings.txt`), shown the way MewDroid Duo does it. The runtime is the one of 0.4.0.
 

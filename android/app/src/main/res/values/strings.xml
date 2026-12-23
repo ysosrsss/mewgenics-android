@@ -19,15 +19,6 @@
     <string name="fps_none">No limit – up to the refresh rate of the screen, for fast phones</string>
     <string name="hdr_language">Game language</string>
     <string name="settings_failed">Could not change the settings of the game.</string>
-    <string name="hdr_icon">Icon</string>
-    <string name="icon_help">Adds Mewgenics to the home screen with an icon of your choice. The icon in the list of apps stays as it is.</string>
-    <string name="btn_icon">Choose icon</string>
-    <string name="icon_from_game">The one of the game (from your Mewgenics.exe)</string>
-    <string name="icon_from_picture">A picture from this phone</string>
-    <string name="icon_no_game">Import the game first: the icon comes from your Mewgenics.exe.</string>
-    <string name="icon_unsupported">Your home screen does not take icons from apps.</string>
-    <string name="icon_changed">The icon on the home screen has been changed.</string>
-    <string name="icon_failed">Could not use this picture as an icon.</string>
     <string name="hdr_touch">Touch controls</string>
 
     <string name="res_low">Ultra-Performance (max. 960 px width – best FPS on entry-level GPUs)</string>

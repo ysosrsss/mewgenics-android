@@ -32,7 +32,6 @@ public class Launcher extends Activity {
     private static final int PICK_EXPORT_LOG = 4;
     private static final int PICK_MOD_ZIP = 5;
     private static final int PICK_MOD_FOLDER = 6;
-    private static final int PICK_ICON = 7;
 
     static final String PREFS = "mewgenics";
     static final String PREF_FULL_RES = "full_res";          // legacy boolean
@@ -242,27 +241,6 @@ public class Launcher extends Activity {
         });
         col.addView(langBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // --- An icon of the player's choice on the home screen ---
-        col.addView(sectionHeader(getString(R.string.hdr_icon)));
-        TextView iconHelp = new TextView(this);
-        iconHelp.setText(R.string.icon_help);
-        iconHelp.setTextColor(Color.rgb(205, 200, 215));
-        iconHelp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        iconHelp.setPadding(0, dp(2), 0, dp(4));
-        col.addView(iconHelp);
-        Button iconBtn = new Button(this);
-        iconBtn.setText(R.string.btn_icon);
-        iconBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle(R.string.btn_icon)
-                .setItems(new String[] { getString(R.string.icon_from_game), getString(R.string.icon_from_picture) }, (d, which) -> {
-                    if (which == 0) setIcon(null);
-                    else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_ICON);
-                })
-                .setNegativeButton(R.string.btn_cancel, null)
-                .show());
-        col.addView(iconBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
         // --- Touch Mouse Helper Pill ---
         TextView touchHdr = sectionHeader(getString(R.string.hdr_touch));
         col.addView(touchHdr);
@@ -316,20 +294,6 @@ public class Launcher extends Activity {
         sv.addView(col);
         setContentView(sv);
         refresh();
-    }
-
-    /** picture null: the icon of the player's own Mewgenics.exe */
-    private void setIcon(Uri picture) {
-        int msg;
-        File exe = new File(gameDir(this), "Mewgenics.exe");
-        if (picture == null && !exe.isFile()) msg = R.string.icon_no_game;
-        else try {
-            msg = GameIcon.pin(this, picture == null ? GameIcon.fromExe(exe) : GameIcon.fromPicture(getContentResolver(), picture), picture == null);
-        } catch (java.io.IOException | RuntimeException e) {
-            android.util.Log.w("Mewgenics", "icon: " + e);
-            msg = R.string.icon_failed;
-        }
-        if (msg != 0) android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void setGameSetting(String key, String value) {
@@ -649,10 +613,6 @@ public class Launcher extends Activity {
         }
         if (req == PICK_MOD_ZIP || req == PICK_MOD_FOLDER) {
             addMod(uri, req == PICK_MOD_ZIP);
-            return;
-        }
-        if (req == PICK_ICON) {
-            setIcon(uri);
             return;
         }
         if (req == PICK_SAVE_IMPORT) {

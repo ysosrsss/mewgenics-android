@@ -19,15 +19,6 @@
     <string name="fps_none">Keine Grenze – bis zur Bildrate des Displays, für schnelle Handys</string>
     <string name="hdr_language">Sprache des Spiels</string>
     <string name="settings_failed">Die Einstellungen des Spiels konnten nicht geändert werden.</string>
-    <string name="hdr_icon">Symbol</string>
-    <string name="icon_help">Legt Mewgenics mit einem Symbol deiner Wahl auf den Startbildschirm. Das Symbol in der App-Liste bleibt, wie es ist.</string>
-    <string name="btn_icon">Symbol wählen</string>
-    <string name="icon_from_game">Das des Spiels (aus deiner Mewgenics.exe)</string>
-    <string name="icon_from_picture">Ein Bild von diesem Handy</string>
-    <string name="icon_no_game">Importiere zuerst das Spiel: Das Symbol kommt aus deiner Mewgenics.exe.</string>
-    <string name="icon_unsupported">Dein Startbildschirm nimmt keine Symbole von Apps an.</string>
-    <string name="icon_changed">Das Symbol auf dem Startbildschirm wurde geändert.</string>
-    <string name="icon_failed">Dieses Bild konnte nicht als Symbol verwendet werden.</string>
     <string name="hdr_touch">Touch-Steuerung</string>
 
     <string name="res_low">Ultra-Leistung (max. 960 px Breite – höchste FPS auf Einsteiger-GPUs)</string>

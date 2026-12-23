@@ -130,8 +130,7 @@ middle-click / tactical view (tap `M` to toggle) effortless with one thumb.
 The launcher offers three render resolution presets: **Performance (1280 px)** for smooth rain and
 heavy battles on mid-range/Mali GPUs, **Standard (1920 px)**, and **Full display resolution**
 (sharper, slower). It also has a **frame rate limit** (30 for slower phones, 60, or none) and the **language of the game**; both
-are the game's own settings. **Choose icon** puts Mewgenics on the home screen with the icon of the game, taken from your
-`Mewgenics.exe`, or with a picture of yours. On Android a low-memory profile is forced in `settings.txt`
+are the game's own settings. On Android a low-memory profile is forced in `settings.txt`
 (`texture_scale_big 0.5`, `curve_resolution 2.5`, smaller sound cache, no MSAA), because some vendors
 kill foreground apps above ~4 GB of anonymous memory. Saves live in
 `Android/data/io.github.ysosrsss.mewgenics/files/user/` and can be imported from PC (`steamcampaign01..03.sav`)
