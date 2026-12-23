@@ -1,22 +1,37 @@
-# Mewgenics – Android port (Clean-Room Lazy JIT & Static Recomp)
+# Mewgenics – Android port
 
-An Android (arm64) port of the PC version of **Mewgenics**, running on its own small Win64 runtime
-with SDL3 and OpenGL ES — no emulator, no Wine, no Box64.
+An unofficial Android (arm64) port of the PC version of **Mewgenics**, running on its own small Win64 runtime with SDL3 and
+OpenGL ES — no emulator, no Wine, no Box64. **Bring your own copy of the game.**
+
+This continues the original port by **zwaetschge** (0.3.7), whose repository is gone. It keeps the original look and adds
+fixes and speed. Much of the speed comes from [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by **espi0207**; if you
+have a device with two screens, use that one.
+
+**What is better than in 0.3.7** (measured on a OnePlus 12, warm phone, house with 8 cats and rain):
+
+| | 0.3.7 | 0.4.0 |
+|---|---|---|
+| Frames per second in the house | 11–12 | about 60 |
+| Stutter of ~40 ms every few seconds | yes | gone |
+| Picture frozen after coming back from another app | up to 0.4 × the time away | gone |
+| Mods folder, logs of the last five starts | no | yes |
+
+Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested by hand on one
+phone, a OnePlus 12. Other devices should work, but are not tested: please open an issue with the log (**Export Log** on the
+start screen).
 
 Two modes are supported:
 - **Clean-Room Lazy JIT (`--lazy`, default / recommended):** An on-device Rust + `iced-x86` +
   **Cranelift ARM64** JIT compiles functions directly from **your own** Steam `Mewgenics.exe` on
   first run and caches native ARM64 code on-device (`user/jit_cache/`). The APK contains **zero
   copyrighted game code and zero game assets** (~12 MB `libmain.so`), works across Steam updates of
-  `Mewgenics.exe`, and runs at **100–120 fps** with ~200 ms warm-boot cache reload.
+  `Mewgenics.exe`.
 - **Expert AOT Static Recompilation:** Translates `Mewgenics.exe` to C ahead of time with `pcrecomp`
   and compiles natively with the Android NDK on your own machine (for `1.1.21239`).
 
 **Nothing from the game is distributed here.** You supply `Mewgenics.exe` and `resources.gpak` from
 **your own** Steam copy on the device. Mewgenics is © Glaiel Games / Edmund McMillen and Tyler
 Glaiel; this project is not affiliated with or endorsed by them.
-
-*Deutsche Version: [README.de.md](README.de.md)*
 
 ## Screenshots
 
@@ -37,14 +52,15 @@ Glaiel; this project is not affiliated with or endorsed by them.
 
 ## Status
 
-Playable. Verified on device: boot, menus, saves, the tutorial battle, map events, inventory,
+Playable. Verified on device (original port): boot, menus, saves, the tutorial battle, map events, inventory,
 boss fight, the house (breeding, End Day / night / next day, kittens), adventures with class
 collars and equipment, suspend/resume, "Save and Quit". Details and evidence: [`port/RECOMP_STATUS.md`](port/RECOMP_STATUS.md).
 
 | Device | GPU | Result |
 |---|---|---|
-| Galaxy Tab S8 Ultra (Android 16) | Adreno 730 | 60–120 fps |
-| Galaxy Z Fold8 (Android 17) | Adreno 840 | 120 fps |
+| OnePlus 12 (Android 16) | Adreno 750 | 60 fps, tested with this version |
+| Galaxy Tab S8 Ultra (Android 16) | Adreno 730 | 60–120 fps, reported by the original port |
+| Galaxy Z Fold8 (Android 17) | Adreno 840 | 120 fps, reported by the original port |
 
 Requirements: arm64 Android 10+, OpenGL ES 3.1, ~8 GB RAM or more (the game uses ~3.5 GB with the
 built-in low-memory profile), ~6 GB free storage for the game data.
@@ -84,9 +100,16 @@ first time) and writes `out/Mewgenics-Android-<version>.apk`. To sign with your 
 
 1. `adb install -r out/Mewgenics-Android-<version>.apk`
 2. Put `Mewgenics.exe` and `resources.gpak` (5.1 GB) from your Steam folder on the device — either
-   in the launcher with "Spieldaten importieren" (pick the Mewgenics folder), or copy both files to
+   in the launcher with "Import game data" (pick the Mewgenics folder), or copy both files to
    `Android/data/io.github.ysosrsss.mewgenics/files/game/` or `Android/obb/io.github.ysosrsss.mewgenics/`.
-3. Start "Mewgenics", tap "Spielen". The first start builds the texture atlases (~30 s).
+3. Start "Mewgenics" and tap "Play". The first start translates the game (11 s on a OnePlus 12) and builds the texture
+   atlases (~30 s).
+
+**Coming from the original port or MewDroid Duo?** This app has its own id and installs next to them. Export your save there
+("Export save") and import it here ("Import PC save"). The game files have to be copied again.
+
+**Mods:** put each mod in its own folder in `Android/data/io.github.ysosrsss.mewgenics/files/game/mods/`. No spaces in the
+name; a name that starts with `_` is switched off.
 
 Touch controls: tap = click (on a battle tile the first tap previews the move, the second confirms —
 the game's own hover-then-click), drag with one finger = drag (cats into the house, items),

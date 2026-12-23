@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — 2026-12-23
+First version of this continuation of the original port (0.3.7 by zwaetschge). Look and launcher are those of the original.
+It has its own app id (`io.github.ysosrsss.mewgenics`), so it installs next to the original port and next to MewDroid Duo.
+Measured on a OnePlus 12 (Snapdragon 8 Gen 3, Android 16), on a warm phone, in the house with 8 cats and rain.
+
+New here:
+- **Fix: frozen picture after coming back from another app.** The game took the pause for one very long frame and then paid it
+  back with steps of 0: music played, the picture stood still for about 0.4 x the time away. The game's clock now stops in the
+  background.
+- **Fix: a stutter every few seconds.** The game adds new shapes to one 80 MB buffer; for 160 bytes the Adreno driver copied all
+  of it (37 ms). Such writes now go through a small staging buffer.
+
+From [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by espi0207, without its second screen, menu and look:
+- **Its faster JIT (0.5.0).** The whole game is translated once before the first start (11 s on a OnePlus 12, with a progress
+  bar). House: 11-12 fps in 0.3.7, about 60 now.
+- One window and GL context, per-thread `free` quarantine, performance hints for the CPU (Android 13+).
+- A missing file no longer costs a read of its folder (0.5.1): the game looks for its save's side files 480 times a second.
+- No crash when the adventure box picks up a cat at the end of the night (a bug of the game itself).
+- Mods: every folder in `files/game/mods/` is loaded.
+- The logs of the last five starts are kept; a save export can no longer pick the wrong slot.
+
+Also: declared as a game, so that the phone's game mode knows it.
+
 ## 0.3.7 — 2026-12-10
 - **Qualcomm Adreno Battle-Turn TBO Stall Fix (Issue #12):**
   - `runtime/src/gl_es.c`: Restricted the `v0.3.5`/`v0.3.6` `glBufferData(GL_TEXTURE_BUFFER, ...)` → `glTexBuffer` re-attach workaround strictly to ARM Mali GPUs (or drivers that reject initial `glTexBuffer` with `0x501`/`0x502`).

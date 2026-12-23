@@ -209,71 +209,6 @@ static uint64_t thread_cpu_ns(void)
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
-/* App switching: SDL hands the background / foreground events to event watchers only (they never reach SDL_PollEvent), so
- * log them from one. After a return, a sampler thread logs every second for 40 s what the game is doing, which tells apart
- * "runs but its frames reach no surface" (frames and failed swaps), "waits for memory" (major faults) and "computes" (cpu). */
-static pthread_t g_game_thread;
-static uint64_t g_bg_ns, g_fg_ns, g_swap_fail;
-static uint64_t ts_ns(struct timespec t) { return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
-static uint64_t tv_ns(struct timeval t) { return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_usec * 1000ull; }
-static long swapped_mb(void)
-{
-    long kb = -1024;
-    char l[256];
-    FILE *f = fopen("/proc/self/status", "r");
-    if (!f) return -1;
-    while (fgets(l, sizeof l, f)) if (sscanf(l, "VmSwap: %ld", &kb) == 1) break;
-    fclose(f);
-    return kb / 1024;
-}
-static void *resume_sampler(void *arg)
-{
-    uint64_t start = (uint64_t)(uintptr_t)arg, fr = 0, fail = 0, game = 0, proc = 0, flt = 0;
-    clockid_t ck;
-    bool has_ck = !pthread_getcpuclockid(g_game_thread, &ck);
-    for (int i = 0; i <= 40 && __atomic_load_n(&g_fg_ns, __ATOMIC_ACQUIRE) == start; i++) {
-        struct rusage ru;
-        struct timespec t = { 0, 0 };
-        getrusage(RUSAGE_SELF, &ru);
-        if (has_ck) clock_gettime(ck, &t);
-        uint64_t fr1 = __atomic_load_n(&g_frames, __ATOMIC_RELAXED), fail1 = __atomic_load_n(&g_swap_fail, __ATOMIC_RELAXED);
-        uint64_t game1 = ts_ns(t), proc1 = tv_ns(ru.ru_utime) + tv_ns(ru.ru_stime), flt1 = (uint64_t)ru.ru_majflt;
-        if (i) w64_log("[resume] +%.1f s: frames %llu failed swaps %llu cpu game %.0f ms all %.0f ms major faults %llu swapped out %ld MB",
-                       (double)(w64_now_ns() - start) / 1e9, (unsigned long long)(fr1 - fr), (unsigned long long)(fail1 - fail),
-                       (double)(game1 - game) / 1e6, (double)(proc1 - proc) / 1e6, (unsigned long long)(flt1 - flt), swapped_mb());
-        fr = fr1; fail = fail1; game = game1; proc = proc1; flt = flt1;
-        usleep(1000000);
-    }
-    return NULL;
-}
-static bool SDLCALL lifecycle_watch(void *ud, SDL_Event *e)
-{
-    (void)ud;
-    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
-        g_bg_ns = w64_now_ns();
-        __atomic_store_n(&g_fg_ns, 0, __ATOMIC_RELEASE);
-        w64_log("[resume] to background at frame %llu", (unsigned long long)g_frames);
-    } else if (e->type == SDL_EVENT_WILL_ENTER_FOREGROUND) {
-        uint64_t now = w64_now_ns();
-        w64_log("[resume] back after %.1f s", g_bg_ns ? (double)(now - g_bg_ns) / 1e9 : 0.0);
-        __atomic_store_n(&g_fg_ns, now, __ATOMIC_RELEASE);
-        pthread_t th;
-        if (!pthread_create(&th, NULL, resume_sampler, (void *)(uintptr_t)now)) pthread_detach(th);
-    }
-    return true;
-}
-static void swap_result(bool ok)
-{
-    static uint64_t since, n;
-    if (!ok) {
-        if (!since) { since = w64_now_ns(); n = 0; w64_log("[resume] swap fails at frame %llu: %s", (unsigned long long)g_frames, SDL_GetError()); }
-        n++;
-        __atomic_fetch_add(&g_swap_fail, 1, __ATOMIC_RELAXED);
-    } else if (since) {
-        w64_log("[resume] swap works again after %.1f s, %llu failed", (double)(w64_now_ns() - since) / 1e9, (unsigned long long)n);
-        since = 0;
-    }
-}
 /* ---- Performance hint (Android 13+, ADPF) ----
  * Phones keep the CPU clock low unless something asks: on a POCO M3 Pro the game thread sat at 92-99 % busy with its
  * core at 1788 of 2200 MHz, sometimes 985, and no heat. A hint session tells Android, every frame, how much CPU the
@@ -318,7 +253,7 @@ static void SDL_GL_SwapWindow_(CPU *c)
     if (w64_render_cpu != c) { w64_render_tid = (pid_t)syscall(SYS_gettid); w64_render_cpu = c; }
     SDL_Window *w = AP(0);
     uint64_t now = w64_now_ns();
-    if (!g_t0) { g_t0 = now; g_game_thread = pthread_self(); SDL_AddEventWatch(lifecycle_watch, NULL); }
+    if (!g_t0) g_t0 = now;
     g_frames++;
     const char *dir = getenv("W64_SHOT_DIR");
     if (dir) {
@@ -372,7 +307,6 @@ static void SDL_GL_SwapWindow_(CPU *c)
     uint64_t s0 = w64_now_ns();
     bool ok = SDL_GL_SwapWindow(w);
     swap_ns += w64_now_ns() - s0;
-    swap_result(ok);
     RET(ok);
 }
 

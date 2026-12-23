@@ -1,3 +1,5 @@
+> Diese Übersetzung beschreibt die ursprüngliche Version 0.3.7. Aktuell ist die [englische README](README.md).
+
 # Mewgenics – Android-Port (Clean-Room Lazy JIT & Statische Rekompilierung)
 
 Die PC-Version von **Mewgenics** als native Android-App (arm64) auf einer eigenen kleinen

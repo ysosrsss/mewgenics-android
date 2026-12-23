@@ -2,9 +2,6 @@ name: Build Lazy JIT APK
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 jobs:
   build-lazy-apk:
@@ -12,6 +9,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Gradle 8.11 does not run on newer ones)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
       - name: Set up Rust and Android target
         uses: dtolnay/rust-toolchain@stable
