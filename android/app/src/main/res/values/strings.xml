@@ -29,6 +29,7 @@
     <string name="source_plum_hub">from Plum Hub</string>
     <string name="status_jit_cache_ready">JIT cache ready (%1$.1f MB).</string>
     <string name="status_jit_first_run">Lazy JIT: first launch compiles game functions directly on-device into the cache.</string>
+    <string name="status_preparing">Preparing the game for this phone: %1$d%%. Only once, up to a few minutes.</string>
     <string name="status_jit_cleared">JIT cache cleared (%1$d files). It will rebuild on next launch.</string>
     <string name="status_no_data">No game data yet. Please import your Steam folder.</string>
     <string name="status_ready_suffix"> Ready to play.</string>

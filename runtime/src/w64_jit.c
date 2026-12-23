@@ -7,15 +7,19 @@
 #ifdef W64_LAZY_JIT
 #define _GNU_SOURCE
 #include "w64.h"
+#include "mew_build.h"
 #include "eh64.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 /* ---- exact C ABI matching jit/src/cpu.rs ---- */
 #define SE_OK 0
-#define SE_TAIL_PENDING 4
+#define SE_TAIL_PENDING 257
 #define SE_RETURN_PREDICTION_CAP64 256
 
 typedef struct {
@@ -63,7 +67,7 @@ struct SeCpu {
     uint32_t return_prediction_overflow;
     uint64_t return_prediction_hits;
     uint64_t return_prediction_misses;
-    void    *region_gate;
+    const void *call_table;      /* w64_jit_call_table() */
     size_t  *region_count_shared;
 };
 
@@ -72,17 +76,23 @@ _Static_assert(offsetof(SeCpu, rip) == 128, "SeCpu.rip offset mismatch");
 _Static_assert(offsetof(SeCpu, xmm) == 152, "SeCpu.xmm offset mismatch");
 _Static_assert(offsetof(SeCpu, dispatch) == 448, "SeCpu.dispatch offset mismatch");
 _Static_assert(offsetof(SeCpu, gs_base) == 464, "SeCpu.gs_base offset mismatch");
+_Static_assert(offsetof(SeCpu, call_table) == 6688, "SeCpu.call_table offset mismatch");
 _Static_assert(offsetof(SeCpu, mxcsr) == 500, "SeCpu.mxcsr offset mismatch");
 
 /* Rust exports from jit/src/lib.rs */
 extern void w64_jit_set_eh_hook(void *eh_call_fn);
 extern void w64_jit_set_log_hook(void *log_fn);
 extern void w64_jit_skip_va(uint64_t va);
+extern const void *w64_jit_call_table(void);
+extern void w64_jit_no_direct(uint64_t va);
+extern const void *w64_jit_native(uint64_t va, SeNtFn64 f);
 extern int32_t w64_jit_in_same_func(uint64_t func_va, uint64_t target);
 extern int32_t w64_jit_step_raw(SeCpu *c, uint64_t target);
 extern int32_t w64_jit_init(uint64_t image_base, const uint8_t *image_bytes, size_t image_size, const char *cache_dir);
 extern int32_t w64_jit_call(SeCpu *c, uint64_t target);
 extern int32_t w64_jit_call_raw(SeCpu *c, uint64_t target);
+extern int32_t w64_jit_pretranslate(const uint8_t *exe, size_t exe_len, const char *cache_dir, int32_t threads,
+                                    int32_t (*progress)(void *, int32_t, int32_t), void *ctx);
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out);
 
 static void jit_log_cb(const char *msg)
@@ -92,36 +102,23 @@ static void jit_log_cb(const char *msg)
 
 extern void dispatch(CPU *c, uint64_t target);
 
-/* ---- register sync between w64 CPU and Cranelift SeCpu ---- */
+/* ---- register sync between w64 CPU and Cranelift SeCpu ----
+ * Twice for every call to the host, some 20,000 a frame in a fight. The flags stay out: no function gets or returns
+ * anything in them (Win64), and nothing in the host reads them. */
 static inline void sync_w64_to_se(SeCpu *sc, const CPU *c)
 {
     memcpy(sc->r, &c->rax, 16 * sizeof(uint64_t));
     sc->rip = c->rip;
-    uint64_t fl = 2;
-    if (c->cf) fl |= 1;
-    if (c->pf) fl |= 4;
-    if (c->af) fl |= 16;
-    if (c->zf) fl |= 64;
-    if (c->sf) fl |= 128;
-    if (c->of) fl |= 2048;
-    sc->flags = fl;
+    sc->flags = 2;
     sc->defined_flags = 0x8D5;
     memcpy(sc->xmm, c->xmm, 16 * 16);
     sc->mxcsr = c->mxcsr ? c->mxcsr : 0x1F80u;
-    sc->gs_base = (uint64_t)(uintptr_t)w64_teb;
 }
 
 static inline void sync_se_to_w64(CPU *c, const SeCpu *sc)
 {
     memcpy(&c->rax, sc->r, 16 * sizeof(uint64_t));
     c->rip = sc->rip;
-    uint64_t fl = sc->flags;
-    c->cf = (fl & 1) != 0;
-    c->pf = (fl & 4) != 0;
-    c->af = (fl & 16) != 0;
-    c->zf = (fl & 64) != 0;
-    c->sf = (fl & 128) != 0;
-    c->of = (fl & 2048) != 0;
     memcpy(c->xmm, sc->xmm, 16 * 16);
     c->mxcsr = sc->mxcsr;
 }
@@ -196,15 +193,18 @@ static int32_t w64_jit_eh_call(SeCpu *sc, uint64_t func_va, SeNtFn64 func)
     jmp_buf jb;
     uint32_t saved_depth = sc->call_depth;
     uint64_t resume_pc = 0;
-    es3_eh_push(&ef, func_va, &jb);
+    CPU *cpu = (CPU *)sc->execution_context;
+    es3_ehframe_t **top = cpu && cpu->hot ? cpu->hot->eh_top : es3_eh_top();
+    ef = (es3_ehframe_t){ .prev = *top, .jb = &jb, .func = func_va };       /* es3_eh_push */
+    *top = &ef;
     for (;;) {
-        if (_setjmp(jb) == 0) {   /* no signal mask: setjmp makes a system call per guest call on Android */
+        if (_setjmp(jb) == 0) {                     /* no signal mask: a system call per guest call otherwise */
             int32_t rc = resume_pc ? w64_jit_step_raw(sc, resume_pc) : func(sc);
             /* Stay inside this EH frame across intra-function chunked tail transitions. */
             while (rc == SE_TAIL_PENDING && sc->error == SE_OK && w64_jit_in_same_func(func_va, sc->rip)) {
                 rc = w64_jit_step_raw(sc, sc->rip);
             }
-            es3_eh_pop(&ef);
+            *top = ef.prev;
             return rc;
         }
         CPU *c = (CPU *)sc->execution_context;
@@ -221,6 +221,100 @@ static void skip_override_cb(uint64_t va)
     w64_jit_skip_va(va);
 }
 
+/* ---- malloc, free and realloc of the game's CRT, called straight from translated code ----
+ * They only wrap HeapAlloc, HeapFree and HeapReAlloc. Going there takes two or three guest calls, a full register copy each way and
+ * the import dispatch. Same heap, so blocks mix freely with HeapAlloc's. */
+extern void *w64_heap_alloc(size_t n);
+extern void  w64_heap_free(void *p);
+extern void *w64_heap_realloc(void *p, size_t n);
+static SeNtFn64 g_guest_malloc, g_guest_realloc;
+
+static inline int32_t nat_ret(SeCpu *sc)
+{
+    sc->rip = rd64(sc->r[4]);
+    sc->r[4] += 8;
+    return SE_OK;
+}
+static int32_t nat_free(SeCpu *sc)
+{
+    w64_heap_free((void *)(uintptr_t)sc->r[1]);
+    return nat_ret(sc);
+}
+static int32_t nat_malloc(SeCpu *sc)
+{
+    uint64_t n = sc->r[1];
+    void *p = n <= 0xFFFFFFFFFFFFFFE0ull ? w64_heap_alloc(n ? n : 1) : NULL;
+    if (!p) return g_guest_malloc(sc);      /* too big or no memory: errno and the new handler, as the CRT does it */
+    sc->r[0] = (uint64_t)(uintptr_t)p;
+    return nat_ret(sc);
+}
+static int32_t nat_realloc(SeCpu *sc)
+{
+    uint64_t p = sc->r[1], n = sc->r[2];
+    void *q = p && n && n <= 0xFFFFFFFFFFFFFFE0ull ? w64_heap_realloc((void *)(uintptr_t)p, n) : NULL;
+    if (!q) return g_guest_realloc(sc);     /* malloc, free or an error: the CRT's own way */
+    sc->r[0] = (uint64_t)(uintptr_t)q;
+    return nat_ret(sc);
+}
+/* runtime/src/mew_natives.c: the game's find in its string-keyed hash maps, and its memcmp */
+extern uint32_t mew_memcmp(const void *a, const void *b, size_t n);
+static int32_t nat_memcmp(SeCpu *sc)
+{
+    sc->r[0] = mew_memcmp((const void *)(uintptr_t)sc->r[1], (const void *)(uintptr_t)sc->r[2], (size_t)sc->r[8]);
+    return nat_ret(sc);
+}
+extern uint64_t *mew_strmap_find(const uint8_t *map, uint64_t *ret, const uint8_t *key, uint64_t hash);
+static int32_t nat_strmap_find(SeCpu *sc)
+{
+    sc->r[0] = (uint64_t)(uintptr_t)mew_strmap_find((const uint8_t *)(uintptr_t)sc->r[1], (uint64_t *)(uintptr_t)sc->r[2],
+                                                    (const uint8_t *)(uintptr_t)sc->r[8], sc->r[9]);
+    return nat_ret(sc);
+}
+/* memcpy and memmove, one function in the game */
+static int32_t nat_memmove(SeCpu *sc)
+{
+    sc->r[0] = sc->r[1];
+    memmove((void *)(uintptr_t)sc->r[1], (const void *)(uintptr_t)sc->r[2], (size_t)sc->r[8]);
+    return nat_ret(sc);
+}
+enum { NAT_MALLOC, NAT_REALLOC, NAT_COUNT = 8 };
+static const struct { size_t va; SeNtFn64 fn; } k_natives[NAT_COUNT] = {
+    [NAT_MALLOC] = { offsetof(MewBuild, malloc), nat_malloc },
+    [NAT_REALLOC] = { offsetof(MewBuild, realloc), nat_realloc },
+    { offsetof(MewBuild, jmp_malloc), nat_malloc },
+    { offsetof(MewBuild, free), nat_free },
+    { offsetof(MewBuild, jmp_free), nat_free },
+    { offsetof(MewBuild, strmap_find), nat_strmap_find },
+    { offsetof(MewBuild, memcmp), nat_memcmp },
+    { offsetof(MewBuild, memmove), nat_memmove },
+};
+static uint64_t native_va(int i) { return *(const uint64_t *)((const char *)mew_build + k_natives[i].va); }
+/* before w64_jit_init: translated code calls these through the table, where install_natives puts the replacement */
+static void announce_natives(void)
+{
+    if (!mew_build) return;
+    for (int i = 0; i < NAT_COUNT; i++) w64_jit_no_direct(native_va(i));
+}
+static void install_natives(void)
+{
+    if (!mew_build) return;
+    if (getenv("W64_ALLOCLOG") || getenv("W64_NO_OVERRIDES")) return;       /* the allocation log hangs from HeapAlloc */
+    g_guest_malloc = (SeNtFn64)(uintptr_t)w64_jit_native(native_va(NAT_MALLOC), nat_malloc);
+    if (!g_guest_malloc) return;
+    for (int i = NAT_REALLOC; i < NAT_COUNT; i++) {
+        SeNtFn64 game = (SeNtFn64)(uintptr_t)w64_jit_native(native_va(i), k_natives[i].fn);
+        if (i == NAT_REALLOC) g_guest_realloc = game;
+    }
+    w64_log("[jit] malloc, free, realloc, memcmp, memcpy and the string-map find run on the host");
+}
+
+/* Translate a whole Mewgenics.exe into <cache_dir>, before the first start (menu of the app). */
+int mew_pretranslate(const uint8_t *exe, size_t len, const char *cache_dir, int threads,
+                     int32_t (*progress)(void *, int32_t, int32_t), void *ctx)
+{
+    return w64_jit_pretranslate(exe, len, cache_dir, threads, progress, ctx);
+}
+
 static int g_jit_ready;
 
 int w64_jit_setup(const char *userdir)
@@ -232,11 +326,18 @@ int w64_jit_setup(const char *userdir)
     w64_jit_set_log_hook((void *)(uintptr_t)jit_log_cb);
     w64_jit_set_eh_hook((void *)(uintptr_t)w64_jit_eh_call);
     w64_for_each_override(skip_override_cb);
+    announce_natives();
+#ifdef __ANDROID__
+    char chk[92] = "";
+    __system_property_get("debug.mew.jitcheck", chk);
+    if (chk[0] == '1') { setenv("MEW_JIT_CHECK", "1", 1); cdir[0] = 0; w64_log("[jit] checking non-volatile registers"); }
+#endif
     if (w64_jit_init(w64_image_base, (const uint8_t *)(uintptr_t)w64_image_base,
                      (size_t)w64_image_size, cdir) != 0) {
         w64_log("[jit] w64_jit_init failed");
         return -1;
     }
+    install_natives();
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (base %#llx size %#llx, %llu cached functions from %s)",
@@ -259,16 +360,18 @@ int w64_jit_dispatch(CPU *c, uint64_t target)
     } else {
         /* Nested host->guest callback (e.g. SDL audio callback, TLS callback, catch funclet):
          * use a fresh frame-local SeCpu so outer SeCpu call_depth/error stay intact. */
-        memset(&local_sc, 0, sizeof local_sc);
+        memset(&local_sc, 0, offsetof(SeCpu, return_predictions));
         sc = &local_sc;
     }
     sc->dispatch = se_dispatch_bridge;
     sc->cpuid = se_cpuid_cb;
     sc->xgetbv = se_xgetbv_cb;
+    sc->call_table = w64_jit_call_table();
     sc->call_limit = 16384;
     sc->step_limit = UINT64_MAX;
     sc->error = SE_OK;
     sc->execution_context = c;
+    sc->gs_base = (uint64_t)(uintptr_t)w64_teb;     /* the same for the whole life of the thread */
     sync_w64_to_se(sc, c);
 
     int32_t rc = w64_jit_call(sc, target);

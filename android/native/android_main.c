@@ -8,6 +8,7 @@
 #include "w64.h"
 #include <SDL3/SDL.h>
 #include <android/log.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -97,3 +98,43 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     w64_shutdown(g_rc);
     return g_rc;
 }
+
+#ifdef W64_LAZY_JIT
+/* ---- Translate the game from the menu (Prepare.java) ---- */
+#include <sys/mman.h>
+extern int mew_pretranslate(const uint8_t *exe, size_t len, const char *cache_dir, int threads,
+                            int32_t (*progress)(void *, int32_t, int32_t), void *ctx);
+static volatile int32_t g_tr_done, g_tr_total;
+static int32_t tr_progress(void *ctx, int32_t done, int32_t total)
+{
+    (void)ctx;
+    g_tr_total = total;
+    if (done > g_tr_done) g_tr_done = done;
+    return 1;
+}
+/* functions translated, or < 0 (see w64_jit_pretranslate; -3: the file cannot be read) */
+JNIEXPORT jint JNICALL Java_ch_plum_mewgenics_Prepare_nativeTranslate(JNIEnv *e, jclass c, jstring exe, jstring dir, jint threads)
+{
+    (void)c;
+    const char *path = (*e)->GetStringUTFChars(e, exe, NULL), *cd = (*e)->GetStringUTFChars(e, dir, NULL);
+    int r = -3, fd = open(path, O_RDONLY | O_CLOEXEC);
+    off_t len = fd >= 0 ? lseek(fd, 0, SEEK_END) : -1;
+    g_tr_done = g_tr_total = 0;
+    if (len > 0) {
+        void *m = mmap(NULL, (size_t)len, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (m != MAP_FAILED) {
+            r = mew_pretranslate(m, (size_t)len, cd, threads, tr_progress, NULL);
+            munmap(m, (size_t)len);
+        }
+    }
+    if (fd >= 0) close(fd);
+    (*e)->ReleaseStringUTFChars(e, exe, path);
+    (*e)->ReleaseStringUTFChars(e, dir, cd);
+    return r;
+}
+JNIEXPORT jlong JNICALL Java_ch_plum_mewgenics_Prepare_nativeProgress(JNIEnv *e, jclass c)
+{
+    (void)e; (void)c;
+    return ((jlong)g_tr_done << 32) | (uint32_t)g_tr_total;
+}
+#endif

@@ -124,6 +124,8 @@ uint64_t w64_now_ns(void);
 
 /* the TEB of the calling thread */
 extern __thread uint8_t *w64_teb;
+/* See CPU.hot */
+struct w64_hot { uint64_t cur_slot; volatile int64_t *reg_slot; es3_ehframe_t **eh_top; };
 #define TEB_STACK_BASE   0x08
 #define TEB_STACK_LIMIT  0x10
 #define TEB_SELF         0x30

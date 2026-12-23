@@ -44,9 +44,12 @@ pub enum HelperId {
     X87Op = 19,
     Unsupported = 20,
     CallNtDirect = 21,
+    EntryHook = 22,
+    CallFinish = 23,
+    CheckNv = 24,
 }
 
-pub const HELPER_COUNT: usize = 22;
+pub const HELPER_COUNT: usize = 25;
 
 /// Resolve a `HelperId` to its current process virtual address (ASLR-safe across runs).
 pub fn helper_address(id: u16) -> Option<u64> {
@@ -74,6 +77,9 @@ pub fn helper_address(id: u16) -> Option<u64> {
         19 => se_jit_x87_op as *const () as usize,
         20 => se_jit_unsupported as *const () as usize,
         21 => se_jit_call_nt_direct as *const () as usize,
+        22 => se_jit_entry_hook as *const () as usize,
+        23 => se_jit_call_finish as *const () as usize,
+        24 => se_jit_check_nv as *const () as usize,
         _ => return None,
     };
     Some(ptr as u64)
@@ -444,6 +450,20 @@ pub unsafe extern "C" fn se_jit_lock_cmpxchg16b(c: *mut SeCpu, addr: u64, identi
     eq
 }
 
+/// Host code that runs when a hooked guest function is entered (`w64_jit_hook_va`): the second-screen panel and the
+/// null guards. The host returns non-zero when it has already done the function's work, `ret` included.
+pub static ENTRY_HOOK: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
+
+#[no_mangle]
+pub unsafe extern "C" fn se_jit_entry_hook(c: *mut SeCpu, va: u64) -> i32 {
+    let h = ENTRY_HOOK.load(Ordering::Acquire);
+    if h.is_null() {
+        return 0;
+    }
+    let f: extern "C" fn(*mut SeCpu, u64) -> i32 = core::mem::transmute(h);
+    f(c, va)
+}
+
 /// Optional C++ EH landing-pad wrapper registered by `runtime/src/w64_jit.c`.
 pub static EH_CALL_HOOK: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 
@@ -475,6 +495,51 @@ unsafe fn nt_dispatch_one(c: *mut SeCpu, target: u64, _resume: u64, _rsp_after_p
         return SE_TARGET;
     };
     disp(c, target)
+}
+
+/// Call-table entry of a function that is not compiled yet (or that the host replaces).
+pub unsafe extern "C" fn se_jit_miss_stub(c: *mut SeCpu, target: u64) -> i32 {
+    nt_dispatch_one(c, target, 0, 0)
+}
+
+/// Call-table entry of a function with C++ EH landing pads.
+pub unsafe extern "C" fn se_jit_eh_stub(c: *mut SeCpu, target: u64) -> i32 {
+    nt_dispatch_one(c, target, 0, 0)
+}
+
+/// Slow end of an inline call: follow pending tail jumps until the callee really returns.
+#[cold]
+pub unsafe extern "C" fn se_jit_call_finish(c: *mut SeCpu, rc: u64, resume: u64) -> i32 {
+    let mut rc = rc as i32;
+    while rc == SE_TAIL_PENDING && (*c).error == SE_OK {
+        let next = (*c).rip;
+        rc = nt_dispatch_one(c, next, resume, (*c).r[4]);
+    }
+    if rc == SE_OK && (*c).rip != resume {
+        return SE_TAIL_PENDING;
+    }
+    rc
+}
+
+/// "Register" of `se_jit_check_nv` for the return address.
+pub const CHECK_RIP: u32 = 32;
+
+/// Debug aid (`MEW_JIT_CHECK=1`): a callee must give back the non-volatile registers as it got them.
+pub unsafe extern "C" fn se_jit_check_nv(c: *mut SeCpu, val: u64, pc: u64, idx: u32) -> u64 {
+    let now = if idx == CHECK_RIP {
+        (*c).rip
+    } else if idx < 16 {
+        (*c).r[idx as usize]
+    } else {
+        u64::from_le_bytes((&(*c).xmm[(idx - 16) as usize])[..8].try_into().unwrap())
+    };
+    if now != val {
+        static N: AtomicU32 = AtomicU32::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) < 200 {
+            crate::jit_log(&format!("[jit] check: after the call at 0x{pc:x} register {idx} is {now:x}, was {val:x}"));
+        }
+    }
+    0
 }
 
 #[cold]

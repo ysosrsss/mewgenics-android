@@ -2,7 +2,7 @@
 //! Operates directly on the user's mapped PE image in RAM (zero game bytes in repo).
 
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, OpKind};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 #[derive(Clone, Debug)]
 pub struct MappedPe {
@@ -11,6 +11,8 @@ pub struct MappedPe {
     pub size: usize,
     /// Sorted non-overlapping `(lo, hi)` `.pdata` RUNTIME_FUNCTION ranges (absolute VAs).
     pub pdata: Vec<(u64, u64)>,
+    /// For each `pdata` entry, the start of the function it belongs to: MSVC splits a function into chained fragments.
+    pub roots: Vec<u64>,
     /// Function start VAs whose `.pdata` unwind info carries UNW_FLAG_EHANDLER or UNW_FLAG_UHANDLER.
     pub eh_funcs: HashSet<u64>,
     pub code_lo: u64,
@@ -23,6 +25,7 @@ impl MappedPe {
     /// Parse PE64 headers directly from the mapped image in memory.
     pub unsafe fn from_memory(base: u64, bytes: *const u8, size: usize) -> Self {
         let mut pdata = Vec::new();
+        let mut parents: HashMap<u64, u64> = HashMap::new();
         let mut eh_funcs = HashSet::new();
         let mut code_lo = base.saturating_add(0x1000);
         let mut code_hi = base.saturating_add(size as u64);
@@ -52,7 +55,15 @@ impl MappedPe {
                                 pdata.push((base + beg, base + end));
                                 if unw > 0 && unw < size {
                                     let flags = (slice[unw] >> 3) & 0x1f;
-                                    if (flags & 0x03) != 0 {
+                                    if (flags & 0x04) != 0 {
+                                        // UNW_FLAG_CHAININFO: the parent RUNTIME_FUNCTION follows the unwind codes.
+                                        let codes = slice[unw + 2] as usize;
+                                        let p = unw + 4 + ((codes + 1) & !1) * 2;
+                                        if p + 4 <= size {
+                                            let pb = u32::from_le_bytes(slice[p..p + 4].try_into().unwrap()) as u64;
+                                            parents.insert(base + beg, base + pb);
+                                        }
+                                    } else if (flags & 0x03) != 0 {
                                         eh_funcs.insert(base + beg);
                                     }
                                 }
@@ -85,11 +96,26 @@ impl MappedPe {
             }
         }
 
+        let roots = pdata
+            .iter()
+            .map(|&(lo, _): &(u64, u64)| {
+                let mut r = lo;
+                for _ in 0..16 {
+                    match parents.get(&r) {
+                        Some(&p) if p != r => r = p,
+                        _ => break,
+                    }
+                }
+                r
+            })
+            .collect();
+
         Self {
             base,
             bytes,
             size,
             pdata,
+            roots,
             eh_funcs,
             code_lo,
             code_hi,
@@ -106,18 +132,83 @@ impl MappedPe {
         self.eh_funcs.contains(&va)
     }
 
-    /// Return the `.pdata` `[lo, hi)` span containing `va`, if any.
-    pub fn pdata_range_for(&self, va: u64) -> Option<(u64, u64)> {
+    fn pdata_index(&self, va: u64) -> Option<usize> {
         let idx = self.pdata.partition_point(|&(lo, _)| lo <= va);
-        if idx == 0 {
+        if idx == 0 || va >= self.pdata[idx - 1].1 {
             return None;
         }
-        let (lo, hi) = self.pdata[idx - 1];
-        if va >= lo && va < hi {
-            Some((lo, hi))
-        } else {
-            None
+        Some(idx - 1)
+    }
+
+    /// Start of the function that `va` belongs to, through chained fragments.
+    pub fn root_of(&self, va: u64) -> Option<u64> {
+        self.pdata_index(va).map(|i| self.roots[i])
+    }
+
+    /// Whether another function starts at `va`, and not a fragment of one: nothing but the calling convention joins it to
+    /// the code that jumps there. Functions without unwind data are leaves, aligned like the rest.
+    pub(crate) fn starts_function(&self, va: u64) -> bool {
+        match self.pdata_index(va) {
+            Some(i) => self.pdata[i].0 == va && self.roots[i] == va,
+            None => self.contains_code(va) && va % 16 == 0,
         }
+    }
+
+    /// Return the `[lo, hi)` span containing `va`: its `.pdata` entry plus the adjacent fragments of the same function.
+    pub fn pdata_range_for(&self, va: u64) -> Option<(u64, u64)> {
+        let i = self.pdata_index(va)?;
+        let root = self.roots[i];
+        let (mut lo, mut hi) = self.pdata[i];
+        let mut k = i;
+        while k > 0 && self.roots[k - 1] == root && self.pdata[k - 1].1 == lo {
+            k -= 1;
+            lo = self.pdata[k].0;
+        }
+        k = i + 1;
+        while k < self.pdata.len() && self.roots[k] == root && self.pdata[k].0 == hi {
+            hi = self.pdata[k].1;
+            k += 1;
+        }
+        Some((lo, hi))
+    }
+
+    /// Targets of an MSVC `switch` that ends in `jmp reg`: the code before it reads a table of u32 RVAs with
+    /// `mov r32, [image_base + index*4 + table]`. Entries are taken while they point into this function.
+    fn switch_targets(&self, instructions: &BTreeMap<u64, Instruction>, jmp: u64, lo: u64, hi: u64) -> Vec<u64> {
+        let mut next = jmp;
+        for (&pc, ins) in instructions.range(..jmp).rev().take(16) {
+            if ins.next_ip() != next {
+                break;
+            }
+            next = pc;
+            if ins.mnemonic() != iced_x86::Mnemonic::Mov
+                || ins.op1_kind() != OpKind::Memory
+                || ins.memory_index_scale() != 4
+                || ins.memory_index() == iced_x86::Register::None
+                || ins.memory_base() == iced_x86::Register::None
+                || ins.memory_size().size() != 4
+            {
+                continue;
+            }
+            let table = ins.memory_displacement64();
+            if table < 0x1000 || table >= self.size as u64 {
+                continue;
+            }
+            let mut out = BTreeSet::new();
+            for i in 0..4096u64 {
+                let Some(b) = self.slice_from(self.base + table + i * 4, 4) else { break };
+                if b.len() < 4 {
+                    break;
+                }
+                let t = self.base + u32::from_le_bytes(b.try_into().unwrap()) as u64;
+                if t < lo || t >= hi {
+                    break;
+                }
+                out.insert(t);
+            }
+            return out.into_iter().collect();
+        }
+        Vec::new()
     }
 
     #[inline]
@@ -142,7 +233,17 @@ pub struct DecodedFunction {
     pub instructions: BTreeMap<u64, Instruction>,
     /// Basic-block entry PCs (entry + all internal branch targets + post-branch fallthroughs).
     pub block_starts: BTreeSet<u64>,
+    /// `jmp reg` PC -> sorted targets of its switch table.
+    pub switches: HashMap<u64, Vec<u64>>,
+    /// Jump targets where another function starts: a tail call.
+    pub tails: HashSet<u64>,
+    /// Image code range, for the direct-call table.
+    pub code_lo: u64,
+    pub code_hi: u64,
 }
+
+/// Most instructions translated in one piece. The longest function of Mewgenics has 122,000.
+pub const CHUNK_INSNS: usize = 200000;
 
 /// Decode a bounded CFG starting at `entry` using `iced-x86`.
 pub fn decode_function(pe: &MappedPe, entry: u64, stop_pc: u64) -> Result<DecodedFunction, String> {
@@ -158,11 +259,11 @@ pub fn decode_function(pe: &MappedPe, entry: u64, stop_pc: u64) -> Result<Decode
     };
 
     // Chunk huge functions (e.g. 256 KB C++ static initializers / generated switch tables)
-    // into <= 1024-instruction compilation units. Unvisited edges automatically emit
+    // into bounded compilation units. Unvisited edges automatically emit
     // `SE_TAIL_PENDING` tail transitions in `lower.rs` and compile lazily on demand.
-    const CHUNK_INSNS: usize = 1024;
     let mut instructions: BTreeMap<u64, Instruction> = BTreeMap::new();
     let mut block_starts: BTreeSet<u64> = BTreeSet::new();
+    let mut switches: HashMap<u64, Vec<u64>> = HashMap::new();
     let mut queue: VecDeque<u64> = VecDeque::new();
 
     block_starts.insert(entry);
@@ -248,7 +349,20 @@ pub fn decode_function(pe: &MappedPe, entry: u64, stop_pc: u64) -> Result<Decode
                         break;
                     }
                 }
-                FlowControl::Return | FlowControl::IndirectBranch | FlowControl::Exception => {
+                FlowControl::IndirectBranch => {
+                    if ins.op0_kind() == OpKind::Register {
+                        let targets = pe.switch_targets(&instructions, pc, bound_lo, bound_hi);
+                        for &t in &targets {
+                            block_starts.insert(t);
+                            queue.push_back(t);
+                        }
+                        if !targets.is_empty() {
+                            switches.insert(pc, targets);
+                        }
+                    }
+                    break;
+                }
+                FlowControl::Return | FlowControl::Exception => {
                     break;
                 }
                 FlowControl::XbeginXabortXend => {
@@ -262,11 +376,23 @@ pub fn decode_function(pe: &MappedPe, entry: u64, stop_pc: u64) -> Result<Decode
         return Err(format!("failed to decode entry instruction at 0x{entry:x}"));
     }
 
+    let tails = instructions
+        .values()
+        .filter(|i| matches!(i.flow_control(), FlowControl::UnconditionalBranch | FlowControl::ConditionalBranch))
+        .filter(|i| i.op0_kind() == OpKind::NearBranch64)
+        .map(|i| i.near_branch_target())
+        .filter(|&t| (t < bound_lo || t >= bound_hi) && pe.starts_function(t))
+        .collect();
+
     Ok(DecodedFunction {
         entry,
         bound_lo,
         bound_hi,
         instructions,
         block_starts,
+        switches,
+        tails,
+        code_lo: pe.code_lo,
+        code_hi: pe.code_hi,
     })
 }

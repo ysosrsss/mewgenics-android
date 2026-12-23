@@ -48,6 +48,8 @@ typedef struct es3_ehframe {
 
 void es3_eh_push(es3_ehframe_t *f, uint64_t func, jmp_buf *jb);
 void es3_eh_pop(es3_ehframe_t *f);
+/* Address of the calling thread's innermost frame pointer. */
+es3_ehframe_t **es3_eh_top(void);
 
 /* Called from the runtime's _CxxThrowException interception, with the guest
  * state as the throwing function left it: ret_pc is where that function would

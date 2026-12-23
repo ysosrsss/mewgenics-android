@@ -83,7 +83,7 @@ pub struct SeCpu {
     pub return_prediction_overflow: u32,
     pub return_prediction_hits: u64,
     pub return_prediction_misses: u64,
-    pub region_gate: *mut c_void,
+    pub call_table: *const c_void,
     pub region_count_shared: *mut usize,
 }
 

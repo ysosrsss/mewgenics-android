@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -276,8 +277,11 @@ static void swap_result(bool ok)
         since = 0;
     }
 }
+extern CPU *volatile w64_render_cpu;   /* core.c: the profiler splits this thread out */
+extern volatile pid_t w64_render_tid;
 static void SDL_GL_SwapWindow_(CPU *c)
 {
+    if (w64_render_cpu != c) { w64_render_tid = (pid_t)syscall(SYS_gettid); w64_render_cpu = c; }
     SDL_Window *w = AP(0);
     uint64_t now = w64_now_ns();
     if (!g_t0) { g_t0 = now; g_game_thread = pthread_self(); SDL_AddEventWatch(lifecycle_watch, NULL); }

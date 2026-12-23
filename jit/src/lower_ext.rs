@@ -16,8 +16,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         if ins.op_kind(op) == OpKind::Register {
             let off = Self::xmm_offset(xmm_index(ins.op_register(op)).unwrap());
             (
-                self.b.ins().load(types::I64, mf, self.cpu, off),
-                self.b.ins().load(types::I64, mf, self.cpu, off + 8),
+                self.cload(types::I64, mf, off),
+                self.cload(types::I64, mf, off + 8),
             )
         } else {
             let a = self.effective_addr(ins);
@@ -31,7 +31,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let mf = mf_trusted();
         if ins.op_kind(op) == OpKind::Register {
             let off = Self::xmm_offset(xmm_index(ins.op_register(op)).unwrap());
-            core::array::from_fn(|i| self.b.ins().load(types::F32, mf, self.cpu, off + (i as i32) * 4))
+            core::array::from_fn(|i| self.cload(types::F32, mf, off + (i as i32) * 4))
         } else {
             let a = self.effective_addr(ins);
             core::array::from_fn(|i| {
@@ -49,8 +49,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         if ins.op_kind(op) == OpKind::Register {
             let off = Self::xmm_offset(xmm_index(ins.op_register(op)).unwrap());
             [
-                self.b.ins().load(types::F64, mf, self.cpu, off),
-                self.b.ins().load(types::F64, mf, self.cpu, off + 8),
+                self.cload(types::F64, mf, off),
+                self.cload(types::F64, mf, off + 8),
             ]
         } else {
             let a = self.effective_addr(ins);
@@ -70,7 +70,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         if ins.op_kind(op) == OpKind::Register {
             let off = Self::xmm_offset(xmm_index(ins.op_register(op)).unwrap());
             (0..lanes)
-                .map(|i| self.b.ins().load(lane_ty, mf, self.cpu, off + (i as i32) * lane_sz))
+                .map(|i| self.cload(lane_ty, mf, off + (i as i32) * lane_sz))
                 .collect()
         } else {
             let a = self.effective_addr(ins);
@@ -226,14 +226,14 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             Mnemonic::Fxsave | Mnemonic::Xsave => {
                 // Save MXCSR and XMM0..15 in standard 512-byte FXSAVE layout.
                 let base = self.effective_addr(ins);
-                let mx = self.b.ins().load(types::I32, mf, self.cpu, 500);
+                let mx = self.cload(types::I32, mf, 500);
                 let mx64 = self.b.ins().uextend(types::I64, mx);
                 let a24 = self.b.ins().iadd_imm(base, 24);
                 self.mem_store(a24, mx64, 4);
                 for i in 0..16i64 {
                     let xoff = Self::xmm_offset(i as usize);
-                    let lo = self.b.ins().load(types::I64, mf, self.cpu, xoff);
-                    let hi = self.b.ins().load(types::I64, mf, self.cpu, xoff + 8);
+                    let lo = self.cload(types::I64, mf, xoff);
+                    let hi = self.cload(types::I64, mf, xoff + 8);
                     let a0 = self.b.ins().iadd_imm(base, 160 + i * 16);
                     let a8 = self.b.ins().iadd_imm(base, 168 + i * 16);
                     self.mem_store(a0, lo, 8);
@@ -246,15 +246,15 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let a24 = self.b.ins().iadd_imm(base, 24);
                 let mx64 = self.mem_load(a24, 4);
                 let mx32 = self.b.ins().ireduce(types::I32, mx64);
-                self.b.ins().store(mf, mx32, self.cpu, 500);
+                self.cstore(mf, mx32, 500);
                 for i in 0..16i64 {
                     let xoff = Self::xmm_offset(i as usize);
                     let a0 = self.b.ins().iadd_imm(base, 160 + i * 16);
                     let a8 = self.b.ins().iadd_imm(base, 168 + i * 16);
                     let lo = self.mem_load(a0, 8);
                     let hi = self.mem_load(a8, 8);
-                    self.b.ins().store(mf, lo, self.cpu, xoff);
-                    self.b.ins().store(mf, hi, self.cpu, xoff + 8);
+                    self.cstore(mf, lo, xoff);
+                    self.cstore(mf, hi, xoff + 8);
                 }
                 return Ok(Some(false));
             }
@@ -460,7 +460,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f32x4(ins, 1);
                 for i in 0..4 {
                     let r = self.emit_x86_fminmax(a[i], b[i], is_max);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 4);
+                    self.cstore(mf, r, d_off + (i as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -471,7 +471,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f64x2(ins, 1);
                 for i in 0..2 {
                     let r = self.emit_x86_fminmax(a[i], b[i], is_max);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 8);
+                    self.cstore(mf, r, d_off + (i as i32) * 8);
                 }
                 return Ok(Some(false));
             }
@@ -479,7 +479,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let d_off = Self::xmm_offset(xmm_index(ins.op0_register()).unwrap());
                 let v = if ins.op1_kind() == OpKind::Register {
                     let s_off = Self::xmm_offset(xmm_index(ins.op1_register()).unwrap());
-                    self.b.ins().load(types::F32, mf, self.cpu, s_off)
+                    self.cload(types::F32, mf, s_off)
                 } else {
                     let a = self.effective_addr(ins);
                     let raw = self.mem_load(a, 4);
@@ -489,7 +489,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let one = self.b.ins().f32const(1.0);
                 let denom = if m == Mnemonic::Rsqrtss { self.b.ins().sqrt(v) } else { v };
                 let res = self.b.ins().fdiv(one, denom);
-                self.b.ins().store(mf, res, self.cpu, d_off);
+                self.cstore(mf, res, d_off);
                 return Ok(Some(false));
             }
             Mnemonic::Rcpps | Mnemonic::Rsqrtps => {
@@ -499,7 +499,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 for i in 0..4 {
                     let denom = if m == Mnemonic::Rsqrtps { self.b.ins().sqrt(b[i]) } else { b[i] };
                     let res = self.b.ins().fdiv(one, denom);
-                    self.b.ins().store(mf, res, self.cpu, d_off + (i as i32) * 4);
+                    self.cstore(mf, res, d_off + (i as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -510,7 +510,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f32x4(ins, 1);
                 for i in 0..4 {
                     let mask = self.emit_x86_fcmp_mask(a[i], b[i], pred, types::I32);
-                    self.b.ins().store(mf, mask, self.cpu, d_off + (i as i32) * 4);
+                    self.cstore(mf, mask, d_off + (i as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -521,17 +521,17 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f64x2(ins, 1);
                 for i in 0..2 {
                     let mask = self.emit_x86_fcmp_mask(a[i], b[i], pred, types::I64);
-                    self.b.ins().store(mf, mask, self.cpu, d_off + (i as i32) * 8);
+                    self.cstore(mf, mask, d_off + (i as i32) * 8);
                 }
                 return Ok(Some(false));
             }
             Mnemonic::Cmpss => {
                 let d_off = Self::xmm_offset(xmm_index(ins.op0_register()).unwrap());
                 let pred = ins.immediate8();
-                let a = self.b.ins().load(types::F32, mf, self.cpu, d_off);
+                let a = self.cload(types::F32, mf, d_off);
                 let b = if ins.op1_kind() == OpKind::Register {
                     let s_off = Self::xmm_offset(xmm_index(ins.op1_register()).unwrap());
-                    self.b.ins().load(types::F32, mf, self.cpu, s_off)
+                    self.cload(types::F32, mf, s_off)
                 } else {
                     let addr = self.effective_addr(ins);
                     let raw = self.mem_load(addr, 4);
@@ -539,23 +539,23 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     self.b.ins().bitcast(types::F32, MachMemFlags::new(), r32)
                 };
                 let mask = self.emit_x86_fcmp_mask(a, b, pred, types::I32);
-                self.b.ins().store(mf, mask, self.cpu, d_off);
+                self.cstore(mf, mask, d_off);
                 return Ok(Some(false));
             }
             Mnemonic::Cmpsd if ins.op_count() == 3 => {
                 let d_off = Self::xmm_offset(xmm_index(ins.op0_register()).unwrap());
                 let pred = ins.immediate8();
-                let a = self.b.ins().load(types::F64, mf, self.cpu, d_off);
+                let a = self.cload(types::F64, mf, d_off);
                 let b = if ins.op1_kind() == OpKind::Register {
                     let s_off = Self::xmm_offset(xmm_index(ins.op1_register()).unwrap());
-                    self.b.ins().load(types::F64, mf, self.cpu, s_off)
+                    self.cload(types::F64, mf, s_off)
                 } else {
                     let addr = self.effective_addr(ins);
                     let raw = self.mem_load(addr, 8);
                     self.b.ins().bitcast(types::F64, MachMemFlags::new(), raw)
                 };
                 let mask = self.emit_x86_fcmp_mask(a, b, pred, types::I64);
-                self.b.ins().store(mf, mask, self.cpu, d_off);
+                self.cstore(mf, mask, d_off);
                 return Ok(Some(false));
             }
             Mnemonic::Shufpd => {
@@ -565,8 +565,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let (b0, b1) = self.load_xmm_pair(ins, 1);
                 let r0 = if (imm & 1) == 0 { a0 } else { a1 };
                 let r1 = if (imm & 2) == 0 { b0 } else { b1 };
-                self.b.ins().store(mf, r0, self.cpu, d_off);
-                self.b.ins().store(mf, r1, self.cpu, d_off + 8);
+                self.cstore(mf, r0, d_off);
+                self.cstore(mf, r1, d_off + 8);
                 return Ok(Some(false));
             }
             Mnemonic::Haddps | Mnemonic::Hsubps => {
@@ -576,7 +576,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let pairs = [(a[0], a[1]), (a[2], a[3]), (b[0], b[1]), (b[2], b[3])];
                 for (i, (x, y)) in pairs.into_iter().enumerate() {
                     let r = if m == Mnemonic::Haddps { self.b.ins().fadd(x, y) } else { self.b.ins().fsub(x, y) };
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 4);
+                    self.cstore(mf, r, d_off + (i as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -586,8 +586,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f64x2(ins, 1);
                 let r0 = if m == Mnemonic::Haddpd { self.b.ins().fadd(a[0], a[1]) } else { self.b.ins().fsub(a[0], a[1]) };
                 let r1 = if m == Mnemonic::Haddpd { self.b.ins().fadd(b[0], b[1]) } else { self.b.ins().fsub(b[0], b[1]) };
-                self.b.ins().store(mf, r0, self.cpu, d_off);
-                self.b.ins().store(mf, r1, self.cpu, d_off + 8);
+                self.cstore(mf, r0, d_off);
+                self.cstore(mf, r1, d_off + 8);
                 return Ok(Some(false));
             }
             Mnemonic::Dpps => {
@@ -605,7 +605,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 }
                 for i in 0..4 {
                     let out = if (imm & (1 << i)) != 0 { sum } else { zero };
-                    self.b.ins().store(mf, out, self.cpu, d_off + (i as i32) * 4);
+                    self.cstore(mf, out, d_off + (i as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -624,7 +624,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 }
                 for i in 0..2 {
                     let out = if (imm & (1 << i)) != 0 { sum } else { zero };
-                    self.b.ins().store(mf, out, self.cpu, d_off + (i as i32) * 8);
+                    self.cstore(mf, out, d_off + (i as i32) * 8);
                 }
                 return Ok(Some(false));
             }
@@ -633,7 +633,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let imm = ins.immediate8();
                 let v = if ins.op1_kind() == OpKind::Register {
                     let s_off = Self::xmm_offset(xmm_index(ins.op1_register()).unwrap());
-                    self.b.ins().load(types::F32, mf, self.cpu, s_off)
+                    self.cload(types::F32, mf, s_off)
                 } else {
                     let a = self.effective_addr(ins);
                     let raw = self.mem_load(a, 4);
@@ -641,7 +641,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     self.b.ins().bitcast(types::F32, MachMemFlags::new(), r32)
                 };
                 let r = self.emit_x86_fround(v, imm);
-                self.b.ins().store(mf, r, self.cpu, d_off);
+                self.cstore(mf, r, d_off);
                 return Ok(Some(false));
             }
             Mnemonic::Roundsd => {
@@ -649,14 +649,14 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let imm = ins.immediate8();
                 let v = if ins.op1_kind() == OpKind::Register {
                     let s_off = Self::xmm_offset(xmm_index(ins.op1_register()).unwrap());
-                    self.b.ins().load(types::F64, mf, self.cpu, s_off)
+                    self.cload(types::F64, mf, s_off)
                 } else {
                     let a = self.effective_addr(ins);
                     let raw = self.mem_load(a, 8);
                     self.b.ins().bitcast(types::F64, MachMemFlags::new(), raw)
                 };
                 let r = self.emit_x86_fround(v, imm);
-                self.b.ins().store(mf, r, self.cpu, d_off);
+                self.cstore(mf, r, d_off);
                 return Ok(Some(false));
             }
             Mnemonic::Roundps => {
@@ -665,7 +665,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f32x4(ins, 1);
                 for i in 0..4 {
                     let r = self.emit_x86_fround(b[i], imm);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 4);
+                    self.cstore(mf, r, d_off + (i as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -675,7 +675,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_f64x2(ins, 1);
                 for i in 0..2 {
                     let r = self.emit_x86_fround(b[i], imm);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 8);
+                    self.cstore(mf, r, d_off + (i as i32) * 8);
                 }
                 return Ok(Some(false));
             }
@@ -691,7 +691,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_lanes(ins, 1, ty, sz, lanes);
                 for i in 0..lanes {
                     let out = if (imm & (1 << i)) != 0 { b[i] } else { a[i] };
-                    self.b.ins().store(mf, out, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, out, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -706,11 +706,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let a = self.load_xmm_lanes(ins, 0, ty, sz, lanes);
                 let b = self.load_xmm_lanes(ins, 1, ty, sz, lanes);
                 for i in 0..lanes {
-                    let mv = self.b.ins().load(ty, mf, self.cpu, mask_off + (i as i32) * sz);
+                    let mv = self.cload(ty, mf, mask_off + (i as i32) * sz);
                     let msb = self.b.ins().ushr_imm(mv, shift);
                     let cond = self.b.ins().icmp_imm(IntCC::NotEqual, msb, 0);
                     let out = self.b.ins().select(cond, b[i], a[i]);
-                    self.b.ins().store(mf, out, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, out, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -731,7 +731,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     } else {
                         zero
                     };
-                    self.b.ins().store(mf, v, self.cpu, d_off + i as i32);
+                    self.cstore(mf, v, d_off + i as i32);
                 }
                 return Ok(Some(false));
             }
@@ -754,8 +754,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let half = lanes / 2;
                 let base = if hi { half } else { 0 };
                 for i in 0..half {
-                    self.b.ins().store(mf, a[base + i], self.cpu, d_off + ((2 * i) as i32) * sz);
-                    self.b.ins().store(mf, b[base + i], self.cpu, d_off + ((2 * i + 1) as i32) * sz);
+                    self.cstore(mf, a[base + i], d_off + ((2 * i) as i32) * sz);
+                    self.cstore(mf, b[base + i], d_off + ((2 * i + 1) as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -779,7 +779,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let c_hi = self.b.ins().icmp(IntCC::SignedGreaterThan, t1, hi_c);
                     let clamped = self.b.ins().select(c_hi, hi_c, t1);
                     let out = self.b.ins().ireduce(out_ty, clamped);
-                    self.b.ins().store(mf, out, self.cpu, d_off + (idx as i32) * out_sz);
+                    self.cstore(mf, out, d_off + (idx as i32) * out_sz);
                 }
                 return Ok(Some(false));
             }
@@ -794,7 +794,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     out[base + i] = words[base + sel];
                 }
                 for (i, w) in out.into_iter().enumerate() {
-                    self.b.ins().store(mf, w, self.cpu, d_off + (i as i32) * 2);
+                    self.cstore(mf, w, d_off + (i as i32) * 2);
                 }
                 return Ok(Some(false));
             }
@@ -814,7 +814,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         picked = self.b.ins().select(eq, src[k], picked);
                     }
                     let out = self.b.ins().select(is_zero, zero, picked);
-                    self.b.ins().store(mf, out, self.cpu, d_off + i as i32);
+                    self.cstore(mf, out, d_off + i as i32);
                 }
                 return Ok(Some(false));
             }
@@ -833,7 +833,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     } else {
                         zero
                     };
-                    self.b.ins().store(mf, v, self.cpu, d_off + i as i32);
+                    self.cstore(mf, v, d_off + i as i32);
                 }
                 return Ok(Some(false));
             }
@@ -844,7 +844,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_lanes(ins, 1, ty, sz, lanes);
                 for i in 0..lanes {
                     let r = self.b.ins().imul(a[i], b[i]);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, r, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -861,7 +861,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let p = self.b.ins().imul(ea, eb);
                     let hi = self.b.ins().ushr_imm(p, 16);
                     let r = self.b.ins().ireduce(types::I16, hi);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 2);
+                    self.cstore(mf, r, d_off + (i as i32) * 2);
                 }
                 return Ok(Some(false));
             }
@@ -876,7 +876,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         (self.b.ins().uextend(types::I64, a[lane * 2]), self.b.ins().uextend(types::I64, b[lane * 2]))
                     };
                     let r = self.b.ins().imul(ea, eb);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (lane as i32) * 8);
+                    self.cstore(mf, r, d_off + (lane as i32) * 8);
                 }
                 return Ok(Some(false));
             }
@@ -892,7 +892,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let p0 = self.b.ins().imul(a0, b0);
                     let p1 = self.b.ins().imul(a1, b1);
                     let sum = self.b.ins().iadd(p0, p1);
-                    self.b.ins().store(mf, sum, self.cpu, d_off + (lane as i32) * 4);
+                    self.cstore(mf, sum, d_off + (lane as i32) * 4);
                 }
                 return Ok(Some(false));
             }
@@ -923,7 +923,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     } else {
                         self.b.ins().uextend(out_ty, src[i])
                     };
-                    self.b.ins().store(mf, ext, self.cpu, d_off + (i as i32) * out_sz);
+                    self.cstore(mf, ext, d_off + (i as i32) * out_sz);
                 }
                 return Ok(Some(false));
             }
@@ -951,7 +951,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 for i in 0..lanes {
                     let c = self.b.ins().icmp(cc, a[i], b[i]);
                     let r = self.b.ins().select(c, a[i], b[i]);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, r, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -985,7 +985,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let c_hi = self.b.ins().icmp(IntCC::SignedGreaterThan, t1, hi_c);
                     let clamped = self.b.ins().select(c_hi, hi_c, t1);
                     let out = self.b.ins().ireduce(ty, clamped);
-                    self.b.ins().store(mf, out, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, out, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -1001,7 +1001,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let s1 = self.b.ins().iadd_imm(s, 1);
                     let avg = self.b.ins().ushr_imm(s1, 1);
                     let out = self.b.ins().ireduce(ty, avg);
-                    self.b.ins().store(mf, out, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, out, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -1015,7 +1015,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let b = self.load_xmm_lanes(ins, 1, ty, sz, lanes);
                 for i in 0..lanes {
                     let r = self.b.ins().iabs(b[i]);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * sz);
+                    self.cstore(mf, r, d_off + (i as i32) * sz);
                 }
                 return Ok(Some(false));
             }
@@ -1029,7 +1029,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 for i in 0..2 {
                     let c = self.b.ins().icmp(cc, a[i], b[i]);
                     let r = self.b.ins().select(c, all1, zero);
-                    self.b.ins().store(mf, r, self.cpu, d_off + (i as i32) * 8);
+                    self.cstore(mf, r, d_off + (i as i32) * 8);
                 }
                 return Ok(Some(false));
             }
@@ -1039,10 +1039,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let imm = (ins.immediate8() & if is_q { 1 } else { 15 }) as i32;
                 let val = self.read_op(ins, 1, if is_q { 8 } else { 1 });
                 if is_q {
-                    self.b.ins().store(mf, val, self.cpu, d_off + imm * 8);
+                    self.cstore(mf, val, d_off + imm * 8);
                 } else {
                     let v8 = self.b.ins().ireduce(types::I8, val);
-                    self.b.ins().store(mf, v8, self.cpu, d_off + imm);
+                    self.cstore(mf, v8, d_off + imm);
                 }
                 return Ok(Some(false));
             }
@@ -1051,17 +1051,17 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let val = match m {
                     Mnemonic::Pextrb => {
                         let imm = (ins.immediate8() & 15) as i32;
-                        let v8 = self.b.ins().load(types::I8, mf, self.cpu, s_off + imm);
+                        let v8 = self.cload(types::I8, mf, s_off + imm);
                         self.b.ins().uextend(types::I64, v8)
                     }
                     Mnemonic::Extractps => {
                         let imm = (ins.immediate8() & 3) as i32;
-                        let v32 = self.b.ins().load(types::I32, mf, self.cpu, s_off + imm * 4);
+                        let v32 = self.cload(types::I32, mf, s_off + imm * 4);
                         self.b.ins().uextend(types::I64, v32)
                     }
                     _ => {
                         let imm = (ins.immediate8() & 1) as i32;
-                        self.b.ins().load(types::I64, mf, self.cpu, s_off + imm * 8)
+                        self.cload(types::I64, mf, s_off + imm * 8)
                     }
                 };
                 self.write_op(ins, 0, val, self.op_size(ins, 0));
@@ -1074,17 +1074,17 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let src_lane = ((imm >> 6) & 3) as i32;
                 let src_val = if ins.op1_kind() == OpKind::Register {
                     let s_off = Self::xmm_offset(xmm_index(ins.op1_register()).unwrap());
-                    self.b.ins().load(types::I32, mf, self.cpu, s_off + src_lane * 4)
+                    self.cload(types::I32, mf, s_off + src_lane * 4)
                 } else {
                     let a = self.effective_addr(ins);
                     let raw = self.mem_load(a, 4);
                     self.b.ins().ireduce(types::I32, raw)
                 };
-                self.b.ins().store(mf, src_val, self.cpu, d_off + dst_lane * 4);
+                self.cstore(mf, src_val, d_off + dst_lane * 4);
                 let z = self.b.ins().iconst(types::I32, 0);
                 for lane in 0..4 {
                     if (imm & (1 << lane)) != 0 {
-                        self.b.ins().store(mf, z, self.cpu, d_off + lane * 4);
+                        self.cstore(mf, z, d_off + lane * 4);
                     }
                 }
                 return Ok(Some(false));
@@ -1124,7 +1124,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         let ad = self.b.ins().iabs(diff);
                         sum = self.b.ins().iadd(sum, ad);
                     }
-                    self.b.ins().store(mf, sum, self.cpu, d_off + (half as i32) * 8);
+                    self.cstore(mf, sum, d_off + (half as i32) * 8);
                 }
                 return Ok(Some(false));
             }

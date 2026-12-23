@@ -43,7 +43,7 @@ public class Launcher extends Activity {
     private Button play, importBtn, clearJitBtn, importSaveBtn, exportSaveBtn, copyLogBtn, exportLogBtn;
     private GameImporter importer;
     private int pendingExportSlot = 0;
-    private boolean gameLaunched = false;
+    private boolean gameLaunched = false, preparing = false;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     /** Where the game data is imported to (Launcher import, USB copy). */
@@ -250,7 +250,43 @@ public class Launcher extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (play != null && importer == null) refresh();
+        if (play != null && (preparing || Prepare.running())) watchPrepare();
     }
+
+    @Override protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(prepareTick);
+    }
+
+    /** First start (or a new game file / code format): translate the game, then start it. */
+    private void watchPrepare() {
+        preparing = true;
+        play.setEnabled(false);
+        importBtn.setEnabled(false);
+        if (clearJitBtn != null) clearJitBtn.setEnabled(false);
+        bar.setVisibility(View.VISIBLE);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        ui.removeCallbacks(prepareTick);
+        ui.post(prepareTick);
+    }
+
+    private final Runnable prepareTick = new Runnable() {
+        @Override public void run() {
+            if (Prepare.running()) {
+                int p = Prepare.progress();
+                bar.setProgress(p);
+                status.setText(getString(R.string.status_preparing, p / 10));
+                ui.postDelayed(this, 250);
+                return;
+            }
+            preparing = false;
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            bar.setVisibility(View.GONE);
+            importBtn.setEnabled(true);
+            refresh();
+            launchGame();      // also after a failure: the game then translates as it goes, only slower
+        }
+    };
 
     private long jitCacheBytes() {
         File cacheDir = new File(userDir(this), "jit_cache");
@@ -319,6 +355,13 @@ public class Launcher extends Activity {
     }
 
     private void startGame() {
+        if (Prepare.needed(this)) {
+            Prepare.start(this);
+            watchPrepare();
+        } else launchGame();
+    }
+
+    private void launchGame() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         Intent i = new Intent(this, MewActivity.class);
         i.putExtra(PREF_RENDER_MODE, getRenderMode(prefs));

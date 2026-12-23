@@ -13,6 +13,7 @@
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "../../third_party/miniz/miniz.c"
 #include "w64.h"
+#include "mew_build.h"
 #include <stddef.h>
 #define STB_DXT_IMPLEMENTATION
 #include "../../third_party/stb/stb_dxt.h"
@@ -54,8 +55,8 @@ static void hle_dxt5_image(CPU *c)
     RETV();
 }
 
-__attribute__((constructor)) static void hle_libs_init(void)
+void hle_libs_init(void)
 {
-    w64_add_override(0x140A24760ull, hle_dxt5_image, "DXT5 image compressor (stb_dxt)");
-    w64_add_override(0x140B8FF30ull, hle_tinfl_decompress, "tinfl_decompress (miniz)");
+    w64_add_override(mew_build->dxt5, hle_dxt5_image, "DXT5 image compressor (stb_dxt)");
+    w64_add_override(mew_build->tinfl, hle_tinfl_decompress, "tinfl_decompress (miniz)");
 }

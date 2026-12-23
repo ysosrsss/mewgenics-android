@@ -3,13 +3,18 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "mew_build.h"
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
+#include <ucontext.h>
 #include <unistd.h>
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -247,16 +252,16 @@ const char *w64_hostfn_name(uint64_t va)
     return i < g_nslots ? g_slots[i].name : NULL;
 }
 
-static __thread uint64_t t_cur_slot;
+static __thread struct w64_hot t_hot;
 /* thread registry for the watchdog (W64_WATCH=<seconds>) */
 typedef struct { CPU *c; uint8_t *teb; volatile int64_t slot; uint64_t tid; } treg_t;
 static treg_t g_threads[256];
 static int g_nthreads, g_live_threads;
 static __thread treg_t *t_reg;
-const char *w64_current_hostfn(void) { return g_slots[t_cur_slot].name ? g_slots[t_cur_slot].name : "?"; }
+const char *w64_current_hostfn(void) { return g_slots[t_hot.cur_slot].name ? g_slots[t_hot.cur_slot].name : "?"; }
 static void unimpl_import(CPU *c)
 {
-    slot_t *s = &g_slots[t_cur_slot];
+    slot_t *s = &g_slots[t_hot.cur_slot];
     w64_fatal(c, "unimplemented import %s!%s", s->dll ? s->dll : "?", s->name ? s->name : "?");
 }
 
@@ -304,10 +309,9 @@ static void ht_build(void)
     }
 #endif
     int off = getenv("W64_NO_OVERRIDES") != NULL;
-#ifdef W64_LAZY_JIT
-    /* Address-pinned hot overrides (stb_dxt, miniz) only apply to the matching Steam build. */
-    if (w64_image_base != 0x140000000ull || w64_image_size != 22495232u || w64_entry != 0x140d3e8acull) off = 1;
-#endif
+    extern void hle_libs_init(void);
+    if (!mew_build) off = 1;
+    if (!off) hle_libs_init();
     g_ovr_active = !off;
     for (int k = 0; k < g_novr && !off; k++) {
         uint32_t h = ht_hash(g_ovr[k].va);
@@ -366,9 +370,11 @@ void dispatch(CPU *c, uint64_t target)
 #else
         if (w64_trace && i < HLE_COUNT) w64_log("[imp] %s", s->name);
 #endif
-        t_cur_slot = i;
+        struct w64_hot *hot = c->hot ? c->hot : &t_hot;
+        hot->cur_slot = i;
         if (!s->fn) unimpl_import(c);
-        if (t_reg) { int64_t sv = t_reg->slot; t_reg->slot = (int64_t)i; s->fn(c); t_reg->slot = sv; }
+        volatile int64_t *rs = hot->reg_slot;
+        if (rs) { int64_t sv = *rs; *rs = (int64_t)i; s->fn(c); *rs = sv; }
         else s->fn(c);
         return;
     }
@@ -496,6 +502,9 @@ void w64_thread_attach(CPU *c)
     for (int i = 0; i < g_nthreads && !t_reg; i++) if (!g_threads[i].c) t_reg = &g_threads[i];   /* entry of an exited thread */
     if (!t_reg && g_nthreads < 256) t_reg = &g_threads[g_nthreads++];
     if (t_reg) { t_reg->c = c; t_reg->teb = teb; t_reg->slot = -1; t_reg->tid = tid; }
+    t_hot.reg_slot = t_reg ? &t_reg->slot : NULL;
+    t_hot.eh_top = es3_eh_top();
+    c->hot = &t_hot;
     g_live_threads++;
     pthread_mutex_unlock(&g_slot_mu);
 }
@@ -557,7 +566,15 @@ uint64_t w64_callv(CPU *c, uint64_t fn, int n, const uint64_t *args, unsigned fl
     }
     c->rsp = sp;
     push64(c, W64_RET_MAGIC);
+    /* Guest code called back from inside an import (SDL_RunApp runs the whole game loop, thread starts, window
+     * procedures) is not "inside the import": clear the thread's slot while it runs, so the profiler and the
+     * watchdog see the game's own functions instead of the outer import. */
+    struct w64_hot *hot = c->hot ? c->hot : &t_hot;
+    volatile int64_t *rs = hot->reg_slot;
+    int64_t sv = rs ? *rs : -1;
+    if (rs) *rs = -1;
     dispatch(c, fn);
+    if (rs) *rs = sv;
     if (c->rsp != sp)
         w64_log("[call] %#llx returned with rsp off by %lld", (unsigned long long)fn, (long long)(c->rsp - sp));
     c->rsp = save_rsp;
@@ -618,6 +635,7 @@ int w64_load(const char *exe_path)
     w64_image_base = base;
     w64_image_size = soi;
     w64_entry = base + entry;
+    mew_build = mew_identify(base, soi, entry, u32at(f + pe + 8));
     es3_eh_image_base = base;
     g_image_delta = 0;
 
@@ -766,13 +784,91 @@ static uint64_t func_of(uint64_t rip)
 #endif
 }
 #define PROF_N 8192
-static struct { uint64_t va; uint64_t n; } g_prof[PROF_N];
-static void prof_add(uint64_t f)
+typedef struct { uint64_t va; uint64_t n; } prof_ent;
+static prof_ent g_prof[PROF_N], g_prof_main[PROF_N];
+/* the thread that presents frames (set by SDL_GL_SwapWindow): the one whose time decides the frame rate */
+CPU *volatile w64_render_cpu;
+volatile pid_t w64_render_tid;
+static void prof_add_to(prof_ent *tab, uint64_t f)
 {
     uint32_t h = (uint32_t)((f * 0x9E3779B97F4A7C15ull) >> 51) & (PROF_N - 1);
     for (int k = 0; k < PROF_N; k++, h = (h + 1) & (PROF_N - 1)) {
-        if (g_prof[h].va == f) { g_prof[h].n++; return; }
-        if (!g_prof[h].va) { g_prof[h].va = f; g_prof[h].n = 1; return; }
+        if (tab[h].va == f) { tab[h].n++; return; }
+        if (!tab[h].va) { tab[h].va = f; tab[h].n = 1; return; }
+    }
+}
+static void prof_add(uint64_t f) { prof_add_to(g_prof, f); }
+
+/* Where the game thread really is. Translated code writes c->rip only when it leaves for the host, so between two imports
+ * c->rip still names the function that made the last one: a fight showed "free 41 %" when free takes 7 %. So the game
+ * thread gets a signal and notes its own program counter; only while it is not inside an import, to never cut a system
+ * call short. The other threads still go by c->rip. */
+#define PROF_HOST 0x4000000000000000ull     /* + index in g_hostfn: a function of the port or of a system library */
+static volatile uint64_t g_prof_pc;
+static struct { char name[56]; } g_hostfn[256];
+static int g_nhostfn;
+static void prof_sig(int sig, siginfo_t *si, void *uc_)
+{
+    (void)sig; (void)si;
+    ucontext_t *uc = uc_;
+#if defined(__aarch64__)
+    g_prof_pc = (uint64_t)uc->uc_mcontext.pc;
+#elif defined(__x86_64__)
+    g_prof_pc = (uint64_t)uc->uc_mcontext.gregs[REG_RIP];
+#else
+    (void)uc;
+#endif
+}
+static uint64_t prof_host_key(uint64_t pc)
+{
+    Dl_info di;
+    char nm[56];
+    if (!dladdr((void *)(uintptr_t)pc, &di) || !di.dli_fname) snprintf(nm, sizeof nm, "(other host code)");
+    else {
+        const char *b = strrchr(di.dli_fname, '/');
+        b = b ? b + 1 : di.dli_fname;
+        if (di.dli_sname) snprintf(nm, sizeof nm, "%.31s %.20s", di.dli_sname, b); else snprintf(nm, sizeof nm, "%.55s", b);
+    }
+    for (int i = 0; i < g_nhostfn; i++) if (!strcmp(g_hostfn[i].name, nm)) return PROF_HOST + (uint64_t)i;
+    if (g_nhostfn == 256) return PROF_HOST + 255;
+    memcpy(g_hostfn[g_nhostfn].name, nm, sizeof nm);
+    return PROF_HOST + (uint64_t)g_nhostfn++;
+}
+#ifdef W64_LAZY_JIT
+extern uint64_t w64_jit_va_of_pc(uint64_t pc);
+#endif
+/* 0: no sample (the thread did not answer in time) */
+static uint64_t prof_where(pid_t tid)
+{
+    g_prof_pc = 0;
+    if (syscall(SYS_tgkill, getpid(), tid, SIGPROF) != 0) return 0;
+    for (int k = 0; k < 20 && !g_prof_pc; k++) usleep(50);
+    uint64_t pc = g_prof_pc;
+    if (!pc) return 0;
+#ifdef W64_LAZY_JIT
+    uint64_t va = w64_jit_va_of_pc(pc);
+    if (va) return va;
+#endif
+    return prof_host_key(pc);
+}
+static void prof_report(prof_ent *tab, uint64_t total, int nmax)
+{
+    uint64_t top[20] = { 0 }, topn[20] = { 0 };
+    if (nmax > 20) nmax = 20;
+    for (int h = 0; h < PROF_N; h++) {
+        if (!tab[h].va) continue;
+        for (int k = 0; k < nmax; k++)
+            if (tab[h].n > topn[k]) {
+                memmove(&top[k + 1], &top[k], (size_t)(nmax - 1 - k) * 8); memmove(&topn[k + 1], &topn[k], (size_t)(nmax - 1 - k) * 8);
+                top[k] = tab[h].va; topn[k] = tab[h].n; break;
+            }
+    }
+    for (int k = 0; k < nmax && top[k]; k++) {
+        uint64_t va = top[k];
+        const char *nm = NULL;
+        if (va >= HLE_SENTINEL(0) && va < HLE_SENTINEL(W64_SENT_SLOTS)) nm = g_slots[(va - HLE_SENTINEL(0)) / 8].name;
+        if (va >= PROF_HOST) { w64_log("[prof] %5.1f%% host %s", 100.0 * (double)topn[k] / (double)(total ? total : 1), g_hostfn[va - PROF_HOST].name); continue; }
+        w64_log("[prof] %5.1f%% %#llx %s", 100.0 * (double)topn[k] / (double)(total ? total : 1), (unsigned long long)va, nm ? nm : "");
     }
 }
 static void *profiler(void *arg)
@@ -781,41 +877,38 @@ static void *profiler(void *arg)
      * the samples of all threads; idle waits inside imports count too, so read them as "where
      * the threads are", not only "what burns CPU" */
     (void)arg;
-    uint64_t last = w64_now_ns(), total = 0;
+    uint64_t last = w64_now_ns(), total = 0, total_main = 0;
+    struct sigaction sa = { 0 };
+    sa.sa_sigaction = prof_sig;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+    sigaction(SIGPROF, &sa, NULL);
     for (;;) {
         usleep(1000);
+        pid_t ask = 0;
         pthread_mutex_lock(&g_slot_mu);
         for (int i = 0; i < g_nthreads; i++) {
             treg_t *t = &g_threads[i];
             if (!t->c) continue;
+            int is_main = t->c == w64_render_cpu;
             int64_t sl = t->slot;
-            if (sl >= 0) { prof_add(HLE_SENTINEL(sl)); total++; continue; }   /* inside an import */
-            uint64_t rip = t->c->rip;
-            if (!rip) continue;
-            prof_add(func_of(rip)); total++;
+            uint64_t f;
+            if (sl >= 0) f = HLE_SENTINEL(sl);   /* inside an import */
+            else { uint64_t rip = t->c->rip; if (!rip) continue; f = func_of(rip); }
+            prof_add(f); total++;
+            if (is_main) { if (sl >= 0) { prof_add_to(g_prof_main, f); total_main++; } else ask = w64_render_tid; }
         }
         pthread_mutex_unlock(&g_slot_mu);
+        if (ask) { uint64_t f = prof_where(ask); if (f) { prof_add_to(g_prof_main, f); total_main++; } }
         if (w64_now_ns() - last > 20000000000ull) {
             last = w64_now_ns();
-            uint64_t top[20] = { 0 }, topn[20] = { 0 };
-            for (int h = 0; h < PROF_N; h++) {
-                if (!g_prof[h].va) continue;
-                for (int k = 0; k < 20; k++)
-                    if (g_prof[h].n > topn[k]) {
-                        memmove(&top[k + 1], &top[k], (19 - k) * 8); memmove(&topn[k + 1], &topn[k], (19 - k) * 8);
-                        top[k] = g_prof[h].va; topn[k] = g_prof[h].n; break;
-                    }
-            }
             w64_log("[prof] %llu samples (%d threads live, %d registry entries)", (unsigned long long)total, g_live_threads, g_nthreads);
-            for (int k = 0; k < 20 && top[k]; k++) {
-                uint64_t va = top[k];
-                const char *nm = NULL;
-                if (va >= HLE_SENTINEL(0) && va < HLE_SENTINEL(W64_SENT_SLOTS)) nm = g_slots[(va - HLE_SENTINEL(0)) / 8].name;
-                w64_log("[prof] %5.1f%% %#llx %s", 100.0 * (double)topn[k] / (double)(total ? total : 1),
-                        (unsigned long long)va, nm ? nm : "");
-            }
+            prof_report(g_prof, total, 20);
+            /* the same window, only the thread that draws: the part of the list that sets the frame rate */
+            w64_log("[prof] game thread: %llu samples", (unsigned long long)total_main);
+            prof_report(g_prof_main, total_main, 15);
             memset(g_prof, 0, sizeof g_prof);
-            total = 0;
+            memset(g_prof_main, 0, sizeof g_prof_main);
+            total = total_main = 0;
         }
     }
     return NULL;

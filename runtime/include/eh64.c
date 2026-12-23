@@ -38,6 +38,8 @@ void es3_eh_push(es3_ehframe_t *f, uint64_t func, jmp_buf *jb)
 
 void es3_eh_pop(es3_ehframe_t *f) { eh_top = f->prev; }
 
+es3_ehframe_t **es3_eh_top(void) { return &eh_top; }
+
 /* ---- image access ---------------------------------------------------------
  * RVAs, because every pointer in unwind and EH data is one. */
 static uint8_t *img(uint32_t rva)

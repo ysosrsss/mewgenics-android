@@ -60,6 +60,9 @@ typedef struct {
     uint64_t cf, zf, sf, of, pf, af;
     XMM      xmm[16];
     uint32_t mxcsr;
+    /* Host side only: this thread's often-used variables (runtime/src/core.c), so that each call out of the game does not
+     * look up thread-local storage. NULL in a CPU that w64_thread_attach did not set up. */
+    struct w64_hot *hot;
 } CPU;
 
 /* ---- partial register access ----

@@ -26,12 +26,18 @@
 uint64_t w64_thread_id(void);
 
 /* ------------------------------------------------------------------ heap */
+#define QUAR_MAX_BLOCK 4096u    /* largest block of the per-thread quarantine and cache */
 /* 16-byte header holding the size, so HeapSize/HeapReAlloc are exact and the
  * returned block stays 16-aligned like the Win64 heap. */
 #define HHDR 16
 /* Tail slack: guest code reads a few bytes past its buffers (bit readers fetching whole words).
  * Harmless on the Windows heap; Android's allocator puts guard pages behind large blocks. */
 #define HTAIL(n) ((n) >= 1024 ? 64 : 0)
+/* What a block outside the arena really takes: the size rounded up to 16, so any two blocks of one size class
+ * (HCLS) are interchangeable and a freed one can be handed out again as it is (tcache below). */
+#define HCLS(n)  (((n) + 15) >> 4)
+#define HROUND(n) (HCLS(n) << 4)
+#define HBLK(n)  (HROUND(n) + HHDR + HTAIL(HROUND(n)))
 /* ---- big blocks in a memfd arena (W64_LOWMEM; default on Android) ----
  * Samsung kills a foreground app above ~4 GB of *anonymous* memory; shared memory pages are
  * accounted separately, are still swappable, and never touch the flash like a file would.
@@ -164,13 +170,23 @@ static void arena_free(void *p, size_t bytes)
 }
 uint64_t w64_arena_live(void) { return g_arena_live; }
 
+static void *tcache_get(size_t cls);
 static void *heap_alloc(size_t n, int zero)
 {
+    if (n <= QUAR_MAX_BLOCK) {
+        uint8_t *t = tcache_get(HCLS(n));
+        if (t) {
+            memcpy(t, &n, sizeof n);
+            memset(t + 8, 0, 8);
+            if (zero) memset(t + HHDR, 0, n);
+            return t + HHDR;
+        }
+    }
     if (n >= BIG_MIN && arena_on()) {
         uint8_t *a = arena_alloc(n + HHDR + HTAIL(n), zero); /* fresh/punched pages read as zero; warm cache zeroes if requested */
         if (a) { memcpy(a, &n, sizeof n); memset(a + 8, 0, 8); return a + HHDR; }
     }
-    uint8_t *p = zero ? calloc(1, n + HHDR + HTAIL(n)) : malloc(n + HHDR + HTAIL(n));
+    uint8_t *p = zero ? calloc(1, HBLK(n)) : malloc(HBLK(n));
     if (!p) return NULL;
     memcpy(p, &n, sizeof n);
     memset(p + 8, 0, 8);
@@ -209,14 +225,23 @@ void w64_live_dump(void)
  * the same size class, unlike Windows LFH/Segment Heap which delays reuse. Keeping recently freed
  * small blocks intact for a short FIFO window prevents use-after-free crashes in guest code that
  * caches vector begin/end pointers across virtual callbacks which reallocate the vector. */
+/* Blocks that leave the ring go to the thread's own cache (tcache), sorted by size class, and the next request of
+ * that size takes one from there: no allocator lock, no Scudo header check. malloc and free were ~12 % of the game
+ * thread in a fight (simpleperf, Thor), half of it inside Scudo. What does not fit goes back to Scudo. */
 #define QUAR_SLOTS     512
-#define QUAR_MAX_BLOCK 4096u
 #define QUAR_MAX_BYTES (1024u * 1024u)
+#define TC_CLASSES     (QUAR_MAX_BLOCK / 16 + 1)
+#define TC_SLOTS       24
+#define TC_MAX_BYTES   (256u * 1024u)
 /* One ring per thread: the guest's loader frees from ~24 worker threads at once, and a single
  * shared ring behind one mutex made HeapFree a quarter of the CPU time while loading (simpleperf,
  * Thor). The delay only has to cover the freeing thread's own next allocations, so a private ring
  * keeps the protection without the lock. A thread's ring is emptied when the thread ends. */
-struct quar { void *raw[QUAR_SLOTS]; size_t bytes[QUAR_SLOTS]; int head, cnt; size_t total; };
+struct quar {
+    void *raw[QUAR_SLOTS]; uint16_t cls[QUAR_SLOTS]; int head, cnt; size_t total;
+    size_t tc_total; uint8_t tc_n[TC_CLASSES]; void *tc[TC_CLASSES][TC_SLOTS];
+};
+#define CLS_BLK(c) HBLK((size_t)(c) << 4)
 static __thread struct quar *t_quar;
 static pthread_key_t g_quar_key;
 static pthread_once_t g_quar_once = PTHREAD_ONCE_INIT;
@@ -224,11 +249,21 @@ static void quar_drop(void *p)
 {
     struct quar *q = p;
     for (int k = 0; k < q->cnt; k++) free(q->raw[(q->head + k) % QUAR_SLOTS]);
+    for (size_t c = 0; c < TC_CLASSES; c++) for (int k = 0; k < q->tc_n[c]; k++) free(q->tc[c][k]);
+    if (t_quar == q) t_quar = NULL;
     free(q);
 }
 static void quar_key_init(void) { pthread_key_create(&g_quar_key, quar_drop); }
 
-static void quar_free_small(void *raw, size_t bytes)
+static void *tcache_get(size_t cls)
+{
+    struct quar *q = t_quar;
+    if (!q || !q->tc_n[cls]) return NULL;
+    q->tc_total -= CLS_BLK(cls);
+    return q->tc[cls][--q->tc_n[cls]];
+}
+
+static void quar_free_small(void *raw, size_t cls)
 {
     struct quar *q = t_quar;
     if (!q) {
@@ -238,15 +273,19 @@ static void quar_free_small(void *raw, size_t bytes)
         t_quar = q;
         pthread_setspecific(g_quar_key, q);
     }
+    size_t bytes = CLS_BLK(cls);
     while (q->cnt > 0 && (q->cnt >= QUAR_SLOTS || q->total + bytes > QUAR_MAX_BYTES)) {
-        free(q->raw[q->head]);
-        q->total -= q->bytes[q->head];
+        void *old = q->raw[q->head];
+        size_t oc = q->cls[q->head], ob = CLS_BLK(oc);
+        q->total -= ob;
         q->head = (q->head + 1) % QUAR_SLOTS;
         q->cnt--;
+        if (q->tc_n[oc] < TC_SLOTS && q->tc_total + ob <= TC_MAX_BYTES) { q->tc[oc][q->tc_n[oc]++] = old; q->tc_total += ob; }
+        else free(old);
     }
     int tail = (q->head + q->cnt) % QUAR_SLOTS;
     q->raw[tail] = raw;
-    q->bytes[tail] = bytes;
+    q->cls[tail] = (uint16_t)cls;
     q->cnt++;
     q->total += bytes;
 }
@@ -257,13 +296,18 @@ static void heap_free(void *q)
     size_t n = heap_size(q);
     if (g_live_on > 0) { uint64_t ra; memcpy(&ra, (uint8_t *)q - 8, 8); if (ra) live_add(ra, -(int64_t)n); }
     if (in_arena(q)) { arena_free((uint8_t *)q - HHDR, n + HHDR + HTAIL(n)); return; }
-    if (n <= QUAR_MAX_BLOCK) { quar_free_small((uint8_t *)q - HHDR, n + HHDR + HTAIL(n)); return; }
+    if (n <= QUAR_MAX_BLOCK) { quar_free_small((uint8_t *)q - HHDR, HCLS(n)); return; }
     free((uint8_t *)q - HHDR);
 }
 static void *heap_realloc(void *q, size_t n, int zero)
 {
     if (!q) return heap_alloc(n, zero);
     size_t old = heap_size(q);
+    if (old <= QUAR_MAX_BLOCK && n <= QUAR_MAX_BLOCK && HCLS(n) == HCLS(old)) {      /* the block has the room already */
+        memcpy((uint8_t *)q - HHDR, &n, sizeof n);
+        if (zero && n > old) memset((uint8_t *)q + old, 0, n - old);
+        return q;
+    }
     if (in_arena(q) || (n >= BIG_MIN && arena_on()) || (old <= QUAR_MAX_BLOCK && n > old)) {
         uint8_t *nq = heap_alloc(n, zero);
         if (!nq) return NULL;
@@ -275,7 +319,7 @@ static void *heap_realloc(void *q, size_t n, int zero)
         heap_free(q);
         return nq;
     }
-    uint8_t *p = realloc((uint8_t *)q - HHDR, n + HHDR + HTAIL(n));
+    uint8_t *p = realloc((uint8_t *)q - HHDR, HBLK(n));
     if (!p) return NULL;
     memcpy(p, &n, sizeof n);
     if (zero && n > old) memset(p + HHDR + old, 0, n - old);
@@ -283,6 +327,7 @@ static void *heap_realloc(void *q, size_t n, int zero)
 }
 void *w64_heap_alloc(size_t n) { return heap_alloc(n, 0); }
 void  w64_heap_free(void *p) { heap_free(p); }
+void *w64_heap_realloc(void *p, size_t n) { return heap_realloc(p, n, 0); }
 
 #define PROCESS_HEAP 0x0000000000150000ull
 static void GetProcessHeap_(CPU *c) { RET(PROCESS_HEAP); }
