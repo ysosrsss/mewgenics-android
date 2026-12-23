@@ -4,7 +4,8 @@
 const MewBuild *mew_build;
 
 const MewBuild mew_stable = {
-    .dxt5 = 0x140a24760, .tinfl = 0x140b8ff30, .make_sound = 0x14004eec0, .play_sound = 0x14095b770,
+    .dxt5 = 0x140a24760, .tinfl = 0x140b8ff30, .file_sum = 0x140949f90, .filebuf_read = 0x140331e70,
+    .make_sound = 0x14004eec0, .play_sound = 0x14095b770,
     .malloc = 0x140d6d1f8, .jmp_malloc = 0x140d4cb40, .realloc = 0x140d6d17c, .free = 0x140d6d140, .jmp_free = 0x140d4cb24,
     .strmap_find = 0x140124df0, .memcmp = 0x140dabee0, .memmove = 0x140dab860,
 };

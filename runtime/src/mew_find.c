@@ -1,4 +1,4 @@
-/* From MewDroid Duo 0.5.1; the two sound functions and mew_build_of are new here.
+/* From MewDroid Duo 0.5.1; the two sound functions, file_sum, filebuf_read and mew_build_of are new here.
  * The functions of the game that run on the host (w64_jit.c, hle_libs.c), found by their code, for a Mewgenics.exe that
  * mew_identify does not list: another patch or beta. Without this such a build silently ran without any of them (issue #5).
  * A function counts only if all of its code is the same, leaving out the addresses that move between builds, and it is
@@ -23,6 +23,9 @@ static const struct { size_t at; uint32_t len, first; uint64_t hash; int nskip; 
       2938, 2947, 2969, 3191, 3298, 3350, 3427, 3462, 3509, 3527, 3540, 3583, 3604, 3624, 3637, 3668, 3681, 3690,
       3720, 3791, 3799, 3878, 3898, 4612, 4620 } },
     /* only seen in 1.1.21239 */
+    { offsetof(MewBuild, file_sum), 318, 0x245c8948, 0x168869dec3685129ull, 10, { 17, 36, 43, 95, 142, 180, 204, 219,
+      257, 265 } },
+    { offsetof(MewBuild, filebuf_read), 437, 0x41555340, 0xc6e31a22271e6380ull, 4, { 106, 231, 358, 405 } },
     { offsetof(MewBuild, make_sound), 590, 0x245c8948, 0x0e1b611b00ea1eadull, 16, { 43, 48, 81, 87, 96, 185, 217, 312,
       355, 388, 467, 483, 495, 511, 538, 551 } },
     { offsetof(MewBuild, play_sound), 984, 0x48c48b48, 0x2032a352f4a2a3d2ull, 25, { 67, 128, 149, 183, 219, 254, 267,
