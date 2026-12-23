@@ -245,8 +245,8 @@ static void install_null_guards(const MewBuild *build)
     w64_jit_clear_hooks();
     if (!build) return;
     w64_jit_set_entry_hook((void *)(uintptr_t)jit_null_guard);
-    w64_jit_hook_va(build->make_sound);
-    w64_jit_hook_va(build->play_sound);
+    if (build->make_sound) w64_jit_hook_va(build->make_sound);
+    if (build->play_sound) w64_jit_hook_va(build->play_sound);
 }
 
 /* ---- malloc, free and realloc of the game's CRT, called straight from translated code ----
@@ -316,40 +316,36 @@ static const struct { size_t va; SeNtFn64 fn; } k_natives[NAT_COUNT] = {
     { offsetof(MewBuild, memcmp), nat_memcmp },
     { offsetof(MewBuild, memmove), nat_memmove },
 };
-static uint64_t native_va(int i) { return *(const uint64_t *)((const char *)mew_build + k_natives[i].va); }
+static uint64_t native_va(int i) { return *(const uint64_t *)((const char *)mew_build + k_natives[i].va); }     /* 0: not found in this build */
 /* before w64_jit_init: translated code calls these through the table, where install_natives puts the replacement */
 static void announce_natives(void)
 {
     if (!mew_build) return;
-    for (int i = 0; i < NAT_COUNT; i++) w64_jit_no_direct(native_va(i));
+    for (int i = 0; i < NAT_COUNT; i++) if (native_va(i)) w64_jit_no_direct(native_va(i));
 }
 static void install_natives(void)
 {
     if (!mew_build) return;
     if (getenv("W64_ALLOCLOG") || getenv("W64_NO_OVERRIDES")) return;       /* the allocation log hangs from HeapAlloc */
-    g_guest_malloc = (SeNtFn64)(uintptr_t)w64_jit_native(native_va(NAT_MALLOC), nat_malloc);
-    if (!g_guest_malloc) return;
-    for (int i = NAT_REALLOC; i < NAT_COUNT; i++) {
-        SeNtFn64 game = (SeNtFn64)(uintptr_t)w64_jit_native(native_va(i), k_natives[i].fn);
+    int n = 0;
+    for (int i = 0; i < NAT_COUNT; i++) {
+        uint64_t va = native_va(i);
+        if (!va || (k_natives[i].fn == nat_malloc && i != NAT_MALLOC && !g_guest_malloc)) continue;
+        SeNtFn64 game = (SeNtFn64)(uintptr_t)w64_jit_native(va, k_natives[i].fn);
+        if (i == NAT_MALLOC) g_guest_malloc = game;
         if (i == NAT_REALLOC) g_guest_realloc = game;
+        if (game) n++;
     }
-    w64_log("[jit] malloc, free, realloc, memcmp, memcpy and the string-map find run on the host");
+    if (n != NAT_COUNT) w64_log("[jit] %d of %d fast functions run on the host", n, NAT_COUNT);
+    else w64_log("[jit] malloc, free, realloc, memcmp, memcpy and the string-map find run on the host");
 }
 
 /* Translate a whole Mewgenics.exe into <cache_dir>, before the first start (menu of the app). */
 int mew_pretranslate(const uint8_t *exe, size_t len, const char *cache_dir, int threads,
                      int32_t (*progress)(void *, int32_t, int32_t), void *ctx)
 {
-    uint32_t pe, entry, size, timestamp;
-    uint64_t base;
-    if (len < 4096) return -2;
-    memcpy(&pe, exe + 0x3c, 4);
-    if (pe > 3000) return -2;
-    memcpy(&timestamp, exe + pe + 8, 4);
-    memcpy(&entry, exe + pe + 24 + 16, 4);
-    memcpy(&base, exe + pe + 24 + 24, 8);
-    memcpy(&size, exe + pe + 24 + 56, 4);
-    install_null_guards(mew_identify(base, size, entry, timestamp));
+    int found;
+    install_null_guards(mew_build_of(exe, len, &found));
     return w64_jit_pretranslate(exe, len, cache_dir, threads, progress, ctx);
 }
 

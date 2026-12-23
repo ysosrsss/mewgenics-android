@@ -74,4 +74,23 @@
     <string name="status_log_exporting">Log wird exportiert …</string>
     <string name="status_log_exported">Log für GitHub exportiert (%1$d KB).</string>
     <string name="status_log_export_failed">Log konnte nicht exportiert werden: %1$s</string>
+
+    <string name="hdr_mods">Mods</string>
+    <string name="btn_add_mod">Mod hinzufügen</string>
+    <string name="btn_delete">Löschen</string>
+    <string name="mod_from_zip">Aus einer ZIP-Datei</string>
+    <string name="mod_from_folder">Aus einem Ordner</string>
+    <string name="mods_none">Keine Mods. Sie wirken ab dem nächsten Start des Spiels.</string>
+    <string name="mods_note">Angehakte Mods sind ab dem nächsten Start des Spiels aktiv.</string>
+    <string name="mod_has_dll">%1$s – enthält eine Windows-DLL, die hier nicht läuft</string>
+    <string name="mod_delete_ask">Mod „%1$s“ löschen?</string>
+    <string name="mod_adding">Mod wird hinzugefügt …</string>
+    <string name="mod_added">Mod hinzugefügt: %1$s</string>
+    <string name="mod_added_dll">Mod hinzugefügt: %1$s. Er enthält eine Windows-DLL, die hier nicht läuft, und ist deshalb ausgeschaltet. Ohne die DLL funktioniert er nur teilweise oder gar nicht.</string>
+    <string name="mod_only_dll">Dieser Mod ist eine Windows-DLL. Solche Mods laufen nicht auf Android.</string>
+    <string name="mod_nothing">Kein Mewgenics-Mod gefunden (ein Ordner mit data, swfs, textures, audio, levels oder shaders).</string>
+    <string name="mod_not_zip">Das ist keine ZIP-Datei. 7z- und RAR-Archive zuerst entpacken und „Aus einem Ordner“ wählen.</string>
+    <string name="mod_too_many">zu viele Dateien</string>
+    <string name="mod_no_space">nicht genug freier Speicher</string>
+    <string name="mod_failed">Der Mod konnte nicht geändert werden: %1$s</string>
 </resources>

@@ -74,4 +74,23 @@
     <string name="status_log_exporting">Exporting log …</string>
     <string name="status_log_exported">Log exported for GitHub (%1$d KB).</string>
     <string name="status_log_export_failed">Could not export log: %1$s</string>
+
+    <string name="hdr_mods">Mods</string>
+    <string name="btn_add_mod">Add mod</string>
+    <string name="btn_delete">Delete</string>
+    <string name="mod_from_zip">From a ZIP file</string>
+    <string name="mod_from_folder">From a folder</string>
+    <string name="mods_none">No mods. They work from the next start of the game.</string>
+    <string name="mods_note">Ticked mods are on from the next start of the game.</string>
+    <string name="mod_has_dll">%1$s – contains a Windows DLL, which does not run here</string>
+    <string name="mod_delete_ask">Delete the mod “%1$s”?</string>
+    <string name="mod_adding">Adding the mod …</string>
+    <string name="mod_added">Mod added: %1$s</string>
+    <string name="mod_added_dll">Mod added: %1$s. It contains a Windows DLL, which does not run here, so it is switched off. Without the DLL it may work in part or not at all.</string>
+    <string name="mod_only_dll">This mod is a Windows DLL. Such mods cannot run on Android.</string>
+    <string name="mod_nothing">No Mewgenics mod found in it (a folder with data, swfs, textures, audio, levels or shaders).</string>
+    <string name="mod_not_zip">This is not a ZIP file. Unpack 7z or RAR archives first and choose “From a folder”.</string>
+    <string name="mod_too_many">too many files</string>
+    <string name="mod_no_space">not enough free space</string>
+    <string name="mod_failed">The mod could not be changed: %1$s</string>
 </resources>

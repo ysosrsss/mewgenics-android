@@ -635,7 +635,9 @@ int w64_load(const char *exe_path)
     w64_image_base = base;
     w64_image_size = soi;
     w64_entry = base + entry;
-    mew_build = mew_identify(base, soi, entry, u32at(f + pe + 8));
+    int found;
+    mew_build = mew_build_of(f, (size_t)st.st_size, &found);
+    if (found >= 0) w64_log("[load] not a build this knows (time stamp %#x): %d of 12 functions found by their code", u32at(f + pe + 8), found);
     es3_eh_image_base = base;
     g_image_delta = 0;
 

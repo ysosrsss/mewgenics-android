@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
@@ -53,14 +54,15 @@ static void env_from_property(void)
 
 /* Mods (from MewDroid Duo): every folder in <game>/mods goes to the game with -modpaths, as the PC launcher does. Names that
  * start with "_" (switched off) or contain a space (the arguments are split at spaces) are skipped. */
+static int by_name(const struct dirent **a, const struct dirent **b) { return strcasecmp((*a)->d_name, (*b)->d_name); }
 static void mods_args(void)
 {
     char dir[1100], arg[4096] = "";
     snprintf(dir, sizeof dir, "%s/mods", w64_gamedir);
-    DIR *d = opendir(dir);
-    if (!d) return;
-    int n = 0;
-    for (struct dirent *e; (e = readdir(d)); ) {
+    struct dirent **all;
+    int count = scandir(dir, &all, NULL, by_name), n = 0;
+    for (int i = 0; i < count; i++) {
+        const struct dirent *e = all[i];
         char full[1400];
         struct stat st;
         if (e->d_name[0] == '.' || e->d_name[0] == '_') continue;
@@ -70,7 +72,8 @@ static void mods_args(void)
         if (strchr(e->d_name, ' ') || l + strlen(e->d_name) + 32 > sizeof arg) { __android_log_print(ANDROID_LOG_WARN, "mew", "mod skipped: %s", e->d_name); continue; }
         snprintf(arg + l, sizeof arg - l, "%sC:\\Game\\mods\\%s", n++ ? " " : "-modpaths ", e->d_name);
     }
-    closedir(d);
+    for (int i = 0; i < count; i++) free(all[i]);
+    if (count >= 0) free(all);
     if (n) setenv("W64_ARGS", arg, 1);
 }
 

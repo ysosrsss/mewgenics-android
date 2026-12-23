@@ -57,6 +57,6 @@ static void hle_dxt5_image(CPU *c)
 
 void hle_libs_init(void)
 {
-    w64_add_override(mew_build->dxt5, hle_dxt5_image, "DXT5 image compressor (stb_dxt)");
-    w64_add_override(mew_build->tinfl, hle_tinfl_decompress, "tinfl_decompress (miniz)");
+    if (mew_build->dxt5) w64_add_override(mew_build->dxt5, hle_dxt5_image, "DXT5 image compressor (stb_dxt)");
+    if (mew_build->tinfl) w64_add_override(mew_build->tinfl, hle_tinfl_decompress, "tinfl_decompress (miniz)");
 }

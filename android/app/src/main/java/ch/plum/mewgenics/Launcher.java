@@ -30,6 +30,8 @@ public class Launcher extends Activity {
     private static final int PICK_SAVE_IMPORT = 2;
     private static final int PICK_SAVE_EXPORT = 3;
     private static final int PICK_EXPORT_LOG = 4;
+    private static final int PICK_MOD_ZIP = 5;
+    private static final int PICK_MOD_FOLDER = 6;
 
     static final String PREFS = "mewgenics";
     static final String PREF_FULL_RES = "full_res";          // legacy boolean
@@ -40,10 +42,11 @@ public class Launcher extends Activity {
 
     private TextView status, saveStatus;
     private ProgressBar bar;
-    private Button play, importBtn, clearJitBtn, importSaveBtn, exportSaveBtn, copyLogBtn, exportLogBtn;
+    private Button play, importBtn, clearJitBtn, importSaveBtn, exportSaveBtn, copyLogBtn, exportLogBtn, addModBtn;
+    private LinearLayout modList;
     private GameImporter importer;
     private int pendingExportSlot = 0;
-    private boolean gameLaunched = false, preparing = false;
+    private boolean gameLaunched = false, preparing = false, addingMod = false;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     /** Where the game data is imported to (Launcher import, USB copy). */
@@ -157,6 +160,20 @@ public class Launcher extends Activity {
         saveRow.addView(exportSaveBtn);
         col.addView(saveRow);
 
+        // --- Mods ---
+        col.addView(sectionHeader(getString(R.string.hdr_mods)));
+        modList = new LinearLayout(this);
+        modList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(modList);
+        addModBtn = new Button(this);
+        addModBtn.setText(R.string.btn_add_mod);
+        addModBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(R.string.btn_add_mod)
+                .setItems(new String[] { getString(R.string.mod_from_zip), getString(R.string.mod_from_folder) }, (d, which) -> pickMod(which == 0))
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show());
+        col.addView(addModBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         // --- Render Resolution (4-tier: 960px Low for Adreno 610/Mali-G57 up to Native) ---
         TextView gfxHdr = sectionHeader(getString(R.string.hdr_render_res));
         col.addView(gfxHdr);
@@ -244,6 +261,64 @@ public class Launcher extends Activity {
         refresh();
     }
 
+    private void refreshMods() {
+        modList.removeAllViews();
+        Mods mods = new Mods(this, gameDir(this));
+        java.util.List<Mods.Mod> all = mods.list();
+        TextView note = new TextView(this);
+        note.setText(all.isEmpty() ? R.string.mods_none : R.string.mods_note);
+        note.setTextColor(Color.rgb(205, 200, 215));
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        note.setPadding(0, dp(2), 0, dp(4));
+        modList.addView(note);
+        for (Mods.Mod m : all) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            CheckBox on = new CheckBox(this);
+            on.setText(m.dll ? getString(R.string.mod_has_dll, m.title) : m.title);
+            on.setTextColor(Color.rgb(230, 230, 235));
+            on.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            on.setChecked(m.on);
+            on.setOnCheckedChangeListener((v, checked) -> {
+                if (!mods.setOn(m, checked)) status.setText(getString(R.string.mod_failed, m.dir.getName()));
+                modList.post(this::refreshMods);
+            });
+            row.addView(on, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Button del = new Button(this);
+            del.setText(R.string.btn_delete);
+            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.mod_delete_ask, m.title))
+                    .setPositiveButton(R.string.btn_delete, (d, w) -> { Mods.delete(m.dir); refreshMods(); })
+                    .setNegativeButton(R.string.btn_cancel, null)
+                    .show());
+            row.addView(del);
+            modList.addView(row);
+        }
+    }
+
+    private void pickMod(boolean zip) {
+        Intent i = new Intent(zip ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT_TREE);
+        if (zip) i.addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        startActivityForResult(i, zip ? PICK_MOD_ZIP : PICK_MOD_FOLDER);
+    }
+
+    private void addMod(Uri uri, boolean zip) {
+        addModBtn.setEnabled(false);
+        play.setEnabled(false);              // the game reads the folder when it starts
+        status.setText(R.string.mod_adding);
+        addingMod = true;
+        new Thread(() -> {
+            Mods mods = new Mods(this, gameDir(this));
+            Mods.Result r = zip ? mods.addZip(uri) : mods.addFolder(uri);
+            ui.post(() -> {
+                addingMod = false;
+                addModBtn.setEnabled(true);
+                refresh();
+                status.setText(r.message);
+            });
+        }, "mod-import").start();
+    }
+
     private TextView sectionHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -256,7 +331,7 @@ public class Launcher extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (play != null && importer == null) refresh();
+        if (play != null && importer == null && !addingMod) refresh();
         if (play != null && (preparing || Prepare.running())) watchPrepare();
     }
 
@@ -336,6 +411,7 @@ public class Launcher extends Activity {
             status.setText(R.string.status_no_data);
         }
         if (saveStatus != null) saveStatus.setText(SaveManager.allSlotsSummary(this, userDir(this)));
+        refreshMods();
     }
 
     private String readCrashHint(File log) {
@@ -484,6 +560,10 @@ public class Launcher extends Activity {
                     ui.post(() -> status.setText(getString(R.string.status_log_export_failed, String.valueOf(e.getMessage()))));
                 }
             }, "log-export").start();
+            return;
+        }
+        if (req == PICK_MOD_ZIP || req == PICK_MOD_FOLDER) {
+            addMod(uri, req == PICK_MOD_ZIP);
             return;
         }
         if (req == PICK_SAVE_IMPORT) {
