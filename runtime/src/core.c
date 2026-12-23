@@ -855,8 +855,8 @@ static uint64_t prof_where(pid_t tid)
 }
 static void prof_report(prof_ent *tab, uint64_t total, int nmax)
 {
-    uint64_t top[20] = { 0 }, topn[20] = { 0 };
-    if (nmax > 20) nmax = 20;
+    uint64_t top[60] = { 0 }, topn[60] = { 0 };
+    if (nmax > 60) nmax = 60;
     for (int h = 0; h < PROF_N; h++) {
         if (!tab[h].va) continue;
         for (int k = 0; k < nmax; k++)
@@ -918,8 +918,13 @@ static void *profiler(void *arg)
 
 /* ---- CPU profile of all threads (W64_PROF_CPU=<seconds per report>) ----
  * The profiler above shows where threads ARE, waiting included, and knows a worker only by its last import. Here the system
- * interrupts whichever thread is running for every 4 ms or so of CPU time the process uses, so only real work counts. */
+ * interrupts whichever thread is running for every 4 ms or so of CPU time the process uses, so only real work counts.
+ * W64_PROF_GAME=1: only the thread that draws, once per 0.5 ms of its own CPU time. */
 #include <sys/time.h>
+#include <sys/uio.h>
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
 #define CPUP_N 65536
 static struct { uint64_t pc; pid_t tid; } g_cpup[CPUP_N];
 static uint32_t g_cpup_w;
@@ -941,8 +946,14 @@ static void cpup_sig(int sig, siginfo_t *si, void *uc_)
     g_cpup[i].tid = (pid_t)syscall(SYS_gettid);
 #if defined(__x86_64__)
     if (g_cpup_raw >= 0) {
-        uint64_t b[64] = { pc, (uint64_t)g_cpup[i].tid };
-        memcpy(b + 2, (void *)(uintptr_t)uc->uc_mcontext.gregs[REG_RSP], 62 * 8);
+        /* pc, thread, the game's RSP, and the game's stack from there (it is not the stack of this thread) */
+        uint64_t b[512] = { pc, (uint64_t)g_cpup[i].tid };
+        CPU *c = w64_render_cpu;
+        if (c && g_cpup[i].tid == w64_render_tid) {
+            b[2] = c->rsp;
+            struct iovec to = { b + 3, sizeof b - 24 }, from = { (void *)(uintptr_t)b[2], sizeof b - 24 };
+            syscall(SYS_process_vm_readv, getpid(), &to, 1UL, &from, 1UL, 0UL);
+        }
         syscall(SYS_write, g_cpup_raw, b, sizeof b);
     }
 #endif
@@ -956,16 +967,32 @@ static void *cpu_profiler(void *arg)
     sa.sa_sigaction = cpup_sig;
     sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
     sigaction(SIGPROF, &sa, NULL);
+    FILE *vaf = NULL;
     if (getenv("W64_PROF_RAW")) {
         char fn[1100], b[4096]; ssize_t n;
         snprintf(fn, sizeof fn, "%s.maps", getenv("W64_PROF_RAW"));
         int in = open("/proc/self/maps", O_RDONLY), out = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0666);
         while (in >= 0 && out >= 0 && (n = read(in, b, sizeof b)) > 0) if (write(out, b, (size_t)n) != n) break;
         close(in); close(out);
+        snprintf(fn, sizeof fn, "%s.va", getenv("W64_PROF_RAW"));
+        vaf = fopen(fn, "wb");              /* pairs: program counter in translated code, address in the game */
         g_cpup_raw = open(getenv("W64_PROF_RAW"), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0666);
     }
-    struct itimerval it = { { 0, 2000 }, { 0, 2000 } };
-    setitimer(ITIMER_PROF, &it, NULL);
+    int game = getenv("W64_PROF_GAME") != NULL;
+    if (game) {
+        while (!w64_render_tid) usleep(20000);
+        struct sigevent ev = { 0 };
+        ev.sigev_notify = SIGEV_THREAD_ID;
+        ev.sigev_signo = SIGPROF;
+        ev.sigev_notify_thread_id = w64_render_tid;
+        timer_t tm;
+        struct itimerspec ts = { { 0, 500000 }, { 0, 500000 } };
+        clockid_t ck = (clockid_t)((~(unsigned)w64_render_tid << 3) | 6);      /* CPU clock of that thread, as pthread_getcpuclockid() */
+        if (timer_create(ck, &ev, &tm) || timer_settime(tm, 0, &ts, NULL)) w64_log("[cpu] no timer for the game thread: %s", strerror(errno));
+    } else {
+        struct itimerval it = { { 0, 2000 }, { 0, 2000 } };
+        setitimer(ITIMER_PROF, &it, NULL);
+    }
     static struct { pid_t tid; uint32_t n; } th[256];
     int nth = 0;
     uint32_t r = 0;
@@ -982,6 +1009,7 @@ static void *cpu_profiler(void *arg)
             va = w64_jit_va_of_pc(pc);
 #endif
             prof_add(va ? va : prof_host_key(pc)); total++;
+            if (vaf && va) { uint64_t e[2] = { pc, va }; fwrite(e, sizeof e, 1, vaf); }
             int k = 0;
             while (k < nth && th[k].tid != tid) k++;
             if (k == nth && nth < 256) { th[nth].tid = tid; th[nth++].n = 0; }
@@ -1005,7 +1033,8 @@ static void *cpu_profiler(void *arg)
             th[b].n = 0;
         }
         nth = 0;
-        prof_report(g_prof, total, 20);
+        if (vaf) fflush(vaf);
+        prof_report(g_prof, total, game ? 60 : 20);
         memset(g_prof, 0, sizeof g_prof);
         last = now; cpu0 = cpu; total = 0;
     }
