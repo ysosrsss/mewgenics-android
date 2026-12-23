@@ -6,8 +6,8 @@
 - **A new start menu** that uses the whole screen: Play on the left, the options on the right, the rarely needed ones under "More".
 - **The game's own icon, if you like** (under "More"): the paw from your `Mewgenics.exe` on the home screen, in the menu and on the
   loading screen. The app does not contain it. In the list of apps the icon is black meanwhile.
-- **"Open the game directly":** the icon skips the menu. Hold the icon and tap "Menu" to get back to it. After a start that failed
-  the menu shows by itself.
+- **"Open the game directly":** the icon skips the menu. A "Menu" button on the loading screen leads back to it, and so does holding
+  the app's icon. After a start that failed the menu shows by itself.
 
 The layout of the menu and the direct start follow MewDroid Duo. The runtime is the one of 0.4.0.
 

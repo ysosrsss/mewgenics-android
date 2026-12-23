@@ -73,8 +73,16 @@ public class MewActivity extends SDLActivity {
         if (showPill) {
             installMousePill(prefs);
         }
-        if (mLayout != null && !gameVisible()) mLayout.addView(new LoadingView(this), new RelativeLayout.LayoutParams(
+        if (mLayout != null && !gameVisible()) mLayout.addView(new LoadingView(this,
+                getIntent() != null && getIntent().getBooleanExtra(Launcher.EXTRA_DIRECT, false) ? this::backToMenu : null), new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** From the loading screen, when the icon skipped the menu. The game has nothing to save yet, so its process just ends. */
+    private void backToMenu() {
+        startActivity(new android.content.Intent(Launcher.ACTION_MENU).setClass(this, Menu.class));
+        finish();
+        ui.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 400);
     }
 
     /** False while the game still loads. */

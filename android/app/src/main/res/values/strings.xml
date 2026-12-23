@@ -102,7 +102,7 @@
     <string name="mods_empty">None</string>
     <string name="mods_count">%1$d of %2$d switched on</string>
     <string name="hdr_direct">Open the game directly</string>
-    <string name="direct_help">The icon skips this menu. To come back, hold the icon and tap “Menu”.</string>
+    <string name="direct_help">The icon skips this menu. To come back, tap “Menu” while the game loads.</string>
     <string name="shortcut_menu">Menu</string>
     <string name="hdr_more">More</string>
     <string name="more_help">Icon, picture size, mouse buttons, game files, log</string>
@@ -115,4 +115,5 @@
     <string name="icon_unsupported">Your home screen does not take icons from apps.</string>
     <string name="icon_failed">Could not use the icon of the game.</string>
     <string name="icon_is_off">This icon is switched off. You can remove it.</string>
+    <string name="btn_icon_again">Add it to the home screen again</string>
 </resources>

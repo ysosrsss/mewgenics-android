@@ -102,7 +102,7 @@
     <string name="mods_empty">Keine</string>
     <string name="mods_count">%1$d von %2$d aktiv</string>
     <string name="hdr_direct">Spiel direkt öffnen</string>
-    <string name="direct_help">Das Symbol überspringt dieses Menü. Zurück: Symbol halten und „Menü“ antippen.</string>
+    <string name="direct_help">Das Symbol überspringt dieses Menü. Zurück: „Menü“ antippen, während das Spiel lädt.</string>
     <string name="shortcut_menu">Menü</string>
     <string name="hdr_more">Mehr</string>
     <string name="more_help">Symbol, Bildgröße, Maustasten, Spieldateien, Protokoll</string>
@@ -115,4 +115,5 @@
     <string name="icon_unsupported">Dein Startbildschirm nimmt keine Symbole von Apps an.</string>
     <string name="icon_failed">Das Symbol des Spiels ließ sich nicht verwenden.</string>
     <string name="icon_is_off">Dieses Symbol ist ausgeschaltet. Du kannst es entfernen.</string>
+    <string name="btn_icon_again">Wieder zum Startbildschirm hinzufügen</string>
 </resources>

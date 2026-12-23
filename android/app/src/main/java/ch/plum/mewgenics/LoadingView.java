@@ -10,11 +10,14 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,7 +27,7 @@ import android.widget.TextView;
  * Title and colours are those of the start screen. The bar follows the time the last start took and waits near the end if
  * this one is slower; the game does not say how far it is. Touches go through to the game.
  */
-final class LoadingView extends LinearLayout {
+final class LoadingView extends FrameLayout {
     /** A file of its own: the game runs in another process than the start screen, which writes Launcher.PREFS. */
     private static final String PREFS = "loading", PREF_LAST_START = "last_start_ms";
     private static final long FIRST_GUESS_MS = 18_000;
@@ -46,37 +49,57 @@ final class LoadingView extends LinearLayout {
         }
     };
 
-    LoadingView(Activity a) {
+    /** @param toMenu for a button in the corner, or null: the player came from the menu */
+    LoadingView(Activity a, Runnable toMenu) {
         super(a);
         // the last start may have been left in the background for an hour
         expected = Math.min(60_000, Math.max(2000, prefs().getLong(PREF_LAST_START, FIRST_GUESS_MS)));
-        setOrientation(VERTICAL);
-        setGravity(Gravity.CENTER);
         setBackgroundColor(Color.BLACK);
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        addView(col, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LayoutParams pp = new LayoutParams(dp(120), dp(120));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(120), dp(120));
         pp.bottomMargin = dp(8);
-        addView(paw(a, dp(120), PAW), pp);
+        col.addView(paw(a, dp(120), PAW), pp);
 
         TextView title = new TextView(a);
         title.setText("MEWGENICS");
         title.setTextColor(CREAM);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        addView(title, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         bar = new Bar(a);
-        LayoutParams bp = new LayoutParams(dp(300), dp(4));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(300), dp(4));
         bp.topMargin = dp(20);
-        addView(bar, bp);
+        col.addView(bar, bp);
 
         TextView text = new TextView(a);
         text.setText(R.string.status_loading);
         text.setTextColor(GREY);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        LayoutParams tp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tp.topMargin = dp(14);
-        addView(text, tp);
+        col.addView(text, tp);
+
+        if (toMenu != null) {
+            Button menu = new Button(a);
+            menu.setText(R.string.shortcut_menu);
+            menu.setAllCaps(false);
+            menu.setTextColor(CREAM);
+            menu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            menu.setStateListAnimator(null);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(7));
+            g.setStroke(dp(1), Color.rgb(87, 81, 94));
+            menu.setBackground(g);
+            menu.setOnClickListener(v -> { if (!leaving) { menu.setEnabled(false); toMenu.run(); } });
+            LayoutParams mp = new LayoutParams(dp(92), dp(44), Gravity.TOP | Gravity.END);
+            mp.setMargins(0, dp(24), dp(32), 0);
+            addView(menu, mp);
+        }
     }
 
     /** The game's paw if the player chose it, else the one of the app's icon without the empty border an icon needs: 66 of the drawing's 108 units, from (21, 22). */

@@ -48,8 +48,9 @@ class Launcher extends Activity {
     static final String PREF_FULL_RES = "full_res";          // legacy boolean
     static final String PREF_RENDER_MODE = "render_mode";    // 3 = 960p Low, 0 = 1280p Perf, 1 = 1920p Std, 2 = Native
     static final String PREF_TOUCH_PILL = "touch_pill";      // floating R / M helper pill
+    static final String EXTRA_DIRECT = "direct";            // this start of the game came without the menu
     static final String PREF_SKIP_MENU = "skip_menu";        // the icon opens the game, not this menu
-    private static final String ACTION_MENU = "ch.plum.mewgenics.MENU";
+    static final String ACTION_MENU = "ch.plum.mewgenics.MENU";
     static final String PREF_PILL_X = "pill_x";
     static final String PREF_PILL_Y = "pill_y";
 
@@ -65,6 +66,7 @@ class Launcher extends Activity {
     private final LinearLayout[] page = new LinearLayout[4];
     private final TextView[] languages = new TextView[GameSettings.CODES.length];
     private Switch iconSwitch;
+    private View iconAgain;
     private boolean askedAway;
     private LinearLayout modList;
     private ScrollView right;
@@ -121,7 +123,7 @@ class Launcher extends Activity {
         if (b == null && prefs.getBoolean(PREF_SKIP_MENU, false) && !ACTION_MENU.equals(getIntent().getAction())
                 && GameImporter.installed(gameDir(this)) && !Prepare.running() && !Prepare.needed(this)
                 && !lastStartFailed()) {
-            launchGame();
+            launchGame(true);
             finish();
             return;
         }
@@ -285,6 +287,15 @@ class Launcher extends Activity {
 
         iconSwitch = toggle(GameIcon.on(this));
         row(p, R.string.hdr_icon, text(getString(R.string.icon_help), 12.5f, DIM), v -> switchIcon(), iconSwitch);
+        // the player took it off the home screen
+        iconAgain = button(R.string.btn_icon_again, v -> {
+            int bad = GameIcon.ask(this, new File(gameDir(this), "Mewgenics.exe"));
+            if (bad != 0) status.setText(bad);
+            ui.postDelayed(this::refreshIcon, 1500);        // some home screens add it without a question
+        });
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ip.bottomMargin = dp(6);
+        p.addView(iconAgain, ip);
 
         // 4 steps: 960 px for Adreno 610 / Mali-G57 up to the screen's own resolution
         p.addView(sectionHeader(getString(R.string.hdr_render_res)));
@@ -332,6 +343,10 @@ class Launcher extends Activity {
     }
 
     // ---- the game's own icon, see GameIcon
+
+    private void refreshIcon() {
+        iconAgain.setVisibility(GameIcon.on(this) && !GameIcon.isPinned(this) ? View.VISIBLE : View.GONE);
+    }
 
     private void switchIcon() {
         ui.removeCallbacks(iconTick);
@@ -621,6 +636,7 @@ class Launcher extends Activity {
         super.onResume();
         if (play != null && importer == null && !addingMod) refresh();
         if (play != null && (preparing || Prepare.running())) watchPrepare();
+        if (play != null) refreshIcon();
         if (play != null && GameIcon.asking(this)) {
             askedAway = true;
             iconSince = android.os.SystemClock.uptimeMillis();
@@ -661,7 +677,7 @@ class Launcher extends Activity {
             bar.setVisibility(View.GONE);
             enable(importBtn, true);
             refresh();
-            launchGame();      // also after a failure: the game then translates as it goes, only slower
+            launchGame(false);      // also after a failure: the game then translates as it goes, only slower
         }
     };
 
@@ -743,15 +759,16 @@ class Launcher extends Activity {
         if (Prepare.needed(this)) {
             Prepare.start(this);
             watchPrepare();
-        } else launchGame();
+        } else launchGame(false);
     }
 
-    private void launchGame() {
+    private void launchGame(boolean direct) {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         GameSettings.prepare(userDir(this));
         Intent i = new Intent(this, MewActivity.class);
         i.putExtra(PREF_RENDER_MODE, getRenderMode(prefs));
         i.putExtra(PREF_TOUCH_PILL, prefs.getBoolean(PREF_TOUCH_PILL, true));
+        i.putExtra(EXTRA_DIRECT, direct);
         gameLaunched = true;
         startActivity(i);
     }

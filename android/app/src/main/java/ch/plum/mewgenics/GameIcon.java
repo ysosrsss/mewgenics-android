@@ -214,7 +214,7 @@ final class GameIcon {
                 if (sm.updateShortcuts(Collections.singletonList(s))) return 0;
             } else if (sm.requestPinShortcut(s, null)) return 0;
         } catch (IOException | RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
-        cancel(c);
+        if (!on(c)) cancel(c);          // on: only the shortcut was missing
         return R.string.icon_failed;
     }
 
