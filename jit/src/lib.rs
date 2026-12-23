@@ -11,6 +11,7 @@ pub mod lower;
 pub mod lower_ext;
 pub mod memory;
 pub mod sha256;
+mod vector;
 
 #[cfg(all(test, target_arch = "x86_64"))]
 mod difftest;

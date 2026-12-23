@@ -111,7 +111,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     }
 
     /// Emit rounding (`roundss`/`roundsd`/`roundps`/`roundpd`) for imm8[1:0].
-    fn emit_x86_fround(&mut self, v: Value, imm: u8) -> Value {
+    pub(crate) fn emit_x86_fround(&mut self, v: Value, imm: u8) -> Value {
         match imm & 3 {
             0 => self.b.ins().nearest(v),
             1 => self.b.ins().floor(v),

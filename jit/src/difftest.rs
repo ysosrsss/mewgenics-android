@@ -146,6 +146,7 @@ fn game_code_matches_the_processor() {
     let arena = crate::arena::WxArena::new();
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let want: usize = std::env::var("MEW_SNIPPETS").ok().and_then(|v| v.parse().ok()).unwrap_or(20000);
+    let hard = std::env::var("MEW_HARD").is_ok();
     let (mut done, mut bad) = (0, 0);
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     let mut guilty: BTreeMap<String, usize> = BTreeMap::new();
@@ -191,6 +192,16 @@ fn game_code_matches_the_processor() {
             if i % 2 == 1 {
                 for k in 0..2 {
                     v[k * 8..k * 8 + 8].copy_from_slice(&float(&mut rng).to_le_bytes());
+                }
+            }
+            // MEW_HARD=1: also the values the two processors treat most differently
+            if hard && rng.next() % 3 == 0 {
+                const F: [f32; 12] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.0, 0.0, 2147483648.0, -2147483648.0, 3e9, -3e9, 1e-40, 0.5, -2.5];
+                const D: [f64; 12] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0, 2147483648.0, -2147483649.0, 9.3e18, -9.3e18, 1e-310, 1e300, -2.5];
+                match rng.next() % 3 {
+                    0 => (0..4).for_each(|k| v[k * 4..k * 4 + 4].copy_from_slice(&F[(rng.next() % 12) as usize].to_le_bytes())),
+                    1 => (0..2).for_each(|k| v[k * 8..k * 8 + 8].copy_from_slice(&D[(rng.next() % 12) as usize].to_le_bytes())),
+                    _ => (0..2).for_each(|k| v[k * 8..k * 8 + 8].copy_from_slice(&rng.next().to_le_bytes())),
                 }
             }
             v

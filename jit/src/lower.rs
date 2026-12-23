@@ -671,6 +671,7 @@ pub(crate) fn host_isa() -> &'static dyn cranelift_codegen::isa::TargetIsa {
             .expect("unsupported host arch");
         #[cfg(target_arch = "x86_64")]
         {
+            let _ = isa_builder.enable("has_ssse3");
             let _ = isa_builder.enable("has_sse41");
             let _ = isa_builder.enable("has_popcnt");
         }
@@ -858,7 +859,22 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
     }
 
-    fn xmm_set_zext(&mut self, i: usize, val: Value) {
+    /// The scalar of this type known to be in lane 0, and whether the rest of the register is zero.
+    pub(crate) fn known_lane0(&self, i: usize, ty: types::Type) -> Option<(Value, bool)> {
+        let (v, zext) = match self.xlazy[i] {
+            XmmLazy::Zext(v) => (v, true),
+            XmmLazy::Lane0(v) => (v, false),
+            XmmLazy::None => (self.xlane0[i]?, false),
+        };
+        (self.b.func.dfg.value_type(v) == ty).then_some((v, zext))
+    }
+
+    /// `v` is what the register, just written as a whole, has in lane 0.
+    pub(crate) fn set_known_lane0(&mut self, i: usize, v: Value) {
+        self.xlane0[i] = Some(v);
+    }
+
+    pub(crate) fn xmm_set_zext(&mut self, i: usize, val: Value) {
         self.xlazy[i] = XmmLazy::Zext(val);
         self.xlane0[i] = None;
     }
@@ -2144,6 +2160,9 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         if ins.op0_register().is_mm() || ins.op1_register().is_mm() {
             return self.unsupported(ins);
         }
+        if self.lower_vector(ins) {
+            return Ok(false);
+        }
 
         let m = ins.mnemonic();
         match m {
@@ -3074,7 +3093,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                                 let z = self.b.ins().iconst(types::I64, 0);
                                 let lo = if is_64 { v } else { self.b.ins().band_imm(v, 0xffff_ffff) };
                                 if self.identity_mem {
-                                    self.xmm_set_zext(d, lo);
+                                    let v = if is_64 { v } else { self.b.ins().ireduce(types::I32, v) };
+                                    self.xmm_set_zext(d, v);
                                     return Ok(false);
                                 }
                                 self.cstore(mf, lo, d_off);
