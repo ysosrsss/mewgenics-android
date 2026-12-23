@@ -47,41 +47,7 @@ static int ieq_prefix(const char *s, const char *p)
     return 1;
 }
 
-/* resolve each component case-insensitively when the exact path does not exist */
-static void ci_resolve(char *p)
-{
-    struct stat st;
-    if (!*p || lstat(p, &st) == 0) return;
-    char out[2048];
-    size_t on = 0;
-    const char *s = p;
-    if (*s == '/') { out[on++] = '/'; s++; }
-    out[on] = 0;
-    while (*s) {
-        const char *e = strchr(s, '/');
-        size_t n = e ? (size_t)(e - s) : strlen(s);
-        char comp[512];
-        if (n >= sizeof comp) return;
-        memcpy(comp, s, n); comp[n] = 0;
-        char trial[2048];
-        snprintf(trial, sizeof trial, "%s%s", out, comp);
-        if (lstat(trial, &st) != 0) {
-            DIR *d = opendir(on ? out : ".");
-            int found = 0;
-            if (d) {
-                struct dirent *de;
-                while ((de = readdir(d)))
-                    if (!strcasecmp(de->d_name, comp)) { snprintf(comp, sizeof comp, "%s", de->d_name); found = 1; break; }
-                closedir(d);
-            }
-            if (!found) return;     /* leave the original; caller gets ENOENT */
-        }
-        on += (size_t)snprintf(out + on, sizeof out - on, "%s%s", comp, e ? "/" : "");
-        if (!e) break;
-        s = e + 1;
-    }
-    snprintf(p, 1024, "%s", out);
-}
+extern void w64_ci_resolve(char *p);     /* path_ci.c */
 
 void w64_host_path(const char *win, char *out, size_t cap)
 {
@@ -107,7 +73,7 @@ void w64_host_path(const char *win, char *out, size_t cap)
         *w++ = *r++;
     }
     *w = 0;
-    ci_resolve(tmp);
+    w64_ci_resolve(tmp);
     snprintf(out, cap, "%s", tmp);
 }
 
