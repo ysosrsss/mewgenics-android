@@ -6,8 +6,9 @@
 - **The game's language in the start menu**, all ten of them. A new installation starts in the language of the phone if the game
   has it.
 - Exported logs name the frame rate limit.
-- A new icon, a dripping paw. It fills its place; before, phones put the cat small into a white square. (Added a few hours after
-  the release: the first file of 0.4.1 still has the cat, nothing else is different.)
+- **A new icon, a dripping paw.** It fills its place; before, phones put the cat small into a white square. The start menu and the
+  loading screen show it too, in the same colours. (Added a few hours after the release: the first file of 0.4.1 still has the
+  old look, nothing else is different.)
 
 Both are the game's own settings (`settings.txt`), shown the way MewDroid Duo does it. The runtime is the one of 0.4.0.
 

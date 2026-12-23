@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -96,20 +97,30 @@ public class Launcher extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(28), dp(24), dp(28), dp(28));
-        col.setBackgroundColor(Color.rgb(24, 18, 30));
+        col.setBackgroundColor(Color.rgb(11, 9, 13));
 
         TextView title = new TextView(this);
         title.setText("MEWGENICS");
-        title.setTextColor(Color.rgb(255, 214, 120));
+        title.setTextColor(LoadingView.CREAM);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        col.addView(title);
+
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setPadding(dp(14), 0, 0, 0);
+        names.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText(getString(BuildConfig.LAZY_JIT ? R.string.subtitle_lazy : R.string.subtitle_aot, BuildConfig.VERSION_NAME));
         sub.setTextColor(Color.rgb(190, 180, 200));
-        sub.setPadding(0, 0, 0, dp(16));
-        col.addView(sub);
+        names.addView(sub);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, dp(16));
+        head.addView(LoadingView.paw(this, dp(56), Color.rgb(141, 138, 148)), new LinearLayout.LayoutParams(dp(56), dp(56)));
+        head.addView(names);
+        col.addView(head);
 
         status = new TextView(this);
         status.setTextColor(Color.rgb(230, 230, 235));
@@ -290,7 +301,7 @@ public class Launcher extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
-        sv.setBackgroundColor(Color.rgb(24, 18, 30));
+        sv.setBackgroundColor(Color.rgb(11, 9, 13));
         sv.addView(col);
         setContentView(sv);
         refresh();
@@ -369,7 +380,7 @@ public class Launcher extends Activity {
     private TextView sectionHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(Color.rgb(255, 214, 120));
+        tv.setTextColor(LoadingView.CREAM);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setPadding(0, dp(16), 0, dp(4));

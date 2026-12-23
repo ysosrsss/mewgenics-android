@@ -5,13 +5,16 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -24,7 +27,9 @@ final class LoadingView extends LinearLayout {
     /** A file of its own: the game runs in another process than the start screen, which writes Launcher.PREFS. */
     private static final String PREFS = "loading", PREF_LAST_START = "last_start_ms";
     private static final long FIRST_GUESS_MS = 18_000;
-    private static final int GOLD = Color.rgb(255, 214, 120), TRACK = Color.rgb(44, 44, 44), GREY = Color.rgb(190, 180, 200);
+    /** Shared with the start screen. */
+    static final int CREAM = Color.rgb(236, 228, 212), PAW = Color.rgb(102, 100, 108);
+    private static final int TRACK = Color.rgb(44, 44, 44), GREY = Color.rgb(190, 180, 200);
 
     private final Bar bar;
     private final long t0 = SystemClock.elapsedRealtime(), expected;
@@ -48,9 +53,13 @@ final class LoadingView extends LinearLayout {
         setGravity(Gravity.CENTER);
         setBackgroundColor(Color.BLACK);
 
+        LayoutParams pp = new LayoutParams(dp(120), dp(120));
+        pp.bottomMargin = dp(8);
+        addView(paw(a, dp(120), PAW), pp);
+
         TextView title = new TextView(a);
         title.setText("MEWGENICS");
-        title.setTextColor(GOLD);
+        title.setTextColor(CREAM);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         addView(title, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -67,6 +76,22 @@ final class LoadingView extends LinearLayout {
         LayoutParams tp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tp.topMargin = dp(14);
         addView(text, tp);
+    }
+
+    /** The paw of the app's icon without the empty border an icon needs: 66 of the drawing's 108 units, from (21, 22). */
+    static ImageView paw(Context c, int px, int color) {
+        ImageView v = new ImageView(c);
+        Drawable d = c.getDrawable(R.drawable.ic_paw).mutate();
+        d.setTint(color);
+        v.setImageDrawable(d);
+        float unit = d.getIntrinsicWidth() / 108f, scale = px / (66 * unit);
+        Matrix m = new Matrix();
+        m.setScale(scale, scale);
+        m.postTranslate(-21 * unit * scale, -22 * unit * scale);
+        v.setScaleType(ImageView.ScaleType.MATRIX);
+        v.setImageMatrix(m);
+        v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
     }
 
     private SharedPreferences prefs() { return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
@@ -98,7 +123,7 @@ final class LoadingView extends LinearLayout {
             float w = getWidth(), h = getHeight(), r = h / 2;
             paint.setColor(TRACK);
             c.drawRoundRect(0, 0, w, h, r, r, paint);
-            paint.setColor(GOLD);
+            paint.setColor(CREAM);
             c.drawRoundRect(0, 0, Math.max(h, w * part), h, r, r, paint);
         }
     }
