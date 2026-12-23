@@ -4,8 +4,7 @@ An unofficial Android (arm64) port of the PC version of **Mewgenics**, running o
 OpenGL ES — no emulator, no Wine, no Box64. **Bring your own copy of the game.**
 
 This continues the original port by **zwaetschge** (0.3.7), whose repository is gone. It keeps the original look and adds
-fixes and speed. Much of the speed comes from [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by **espi0207**; if you
-have a device with two screens, use that one.
+fixes and speed.
 
 **What is better than in 0.3.7** (measured on a OnePlus 12, warm phone, house with 8 cats and rain):
 
@@ -108,6 +107,10 @@ first time) and writes `out/Mewgenics-Android-<version>.apk`. To sign with your 
 **Coming from the original port or MewDroid Duo?** This app has its own id and installs next to them. Export your save there
 ("Export save") and import it here ("Import PC save"). The game files have to be copied again.
 
+**Game updates:** when Steam updates Mewgenics, import `Mewgenics.exe` and `resources.gpak` again, always both from the same
+version; the game is then translated once more. Tested with 1.1.21239. The beta 1.2.21765 is known to the app, but was only
+tested in MewDroid Duo. Other versions should start, but slower, because the app does not know where their hottest functions are.
+
 **Mods:** put each mod in its own folder in `Android/data/io.github.ysosrsss.mewgenics/files/game/mods/`. No spaces in the
 name; a name that starts with `_` is switched off.
 
@@ -160,6 +163,12 @@ A Linux debug host (Xvfb + Mesa, desktop GL or GLES) runs the same runtime and l
 `GAME_DIR=/path/to/Mewgenics tools/hostrun.sh <name> <seconds>`. Debug switches (`W64_*`
 environment variables: tracing, GL error checks, profiler, scripted input, frame capture) and the
 device workflow are described in [`AGENTS.md`](AGENTS.md).
+
+## Credits
+
+- **zwaetschge**: the original port, which this continues.
+- **espi0207**: [MewDroid Duo](https://github.com/espi0207/mewdroid-duo), where much of the speed comes from. If you have a
+  device with two screens, use that one.
 
 ## License
 
