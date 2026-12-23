@@ -143,11 +143,12 @@ final class GameIcon {
         final int w = b.getWidth(), h = b.getHeight();
         int[] p = new int[w * h];
         b.getPixels(p, 0, w, 0, 0, w, h);
+        final int NIGHT = 6;            // the background is not quite black
         int light = 0, color = 0;
         for (int c : p) { int g = Color.green(c); if (g > light) { light = g; color = c; } }
         int x0 = w, y0 = h, x1 = -1, y1 = -1;
         for (int i = 0; i < p.length; i++) {
-            int a = light == 0 ? 0 : Color.green(p[i]) * 255 / light;
+            int a = light <= NIGHT ? 0 : Math.max(0, Color.green(p[i]) - NIGHT) * 255 / (light - NIGHT);
             p[i] = (color & 0xffffff) | a << 24;
             if (a > 40) { x0 = Math.min(x0, i % w); x1 = Math.max(x1, i % w); y0 = Math.min(y0, i / w); y1 = Math.max(y1, i / w); }
         }
