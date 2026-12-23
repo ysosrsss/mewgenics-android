@@ -241,10 +241,6 @@ static void *resume_sampler(void *arg)
         if (i) w64_log("[resume] +%.1f s: frames %llu failed swaps %llu cpu game %.0f ms all %.0f ms major faults %llu swapped out %ld MB",
                        (double)(w64_now_ns() - start) / 1e9, (unsigned long long)(fr1 - fr), (unsigned long long)(fail1 - fail),
                        (double)(game1 - game) / 1e6, (double)(proc1 - proc) / 1e6, (unsigned long long)(flt1 - flt), swapped_mb());
-        /* the frame timer inside Mewgenics.exe 1.1.21239: smoothed step (0 = picture stands still), debt still to pay back, 60 Hz lock */
-        if (i && w64_image_base == 0x140000000ull && w64_entry == 0x140d3e8acull)
-            w64_log("[clock] step %.1f ms debt %.2f s locked %d", (double)*(volatile int64_t *)0x1413c3a30ull / 1e4,
-                    (double)*(volatile int64_t *)0x1413c3a58ull / 1e7, *(volatile uint8_t *)0x1413c3a80ull);
         fr = fr1; fail = fail1; game = game1; proc = proc1; flt = flt1;
         usleep(1000000);
     }
