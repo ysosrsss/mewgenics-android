@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
 #include <math.h>
+#include <pthread.h>
 #include <unistd.h>
 #ifdef __ANDROID__
 #include <android/native_window.h>
@@ -194,6 +195,35 @@ void w64_apply_render_size(SDL_Window *w)
 #endif
 }
 
+/* The game clock stands still while the app is in the background. SDL blocks the game thread there, so the game sees the
+ * whole pause as one frame. Unless its frame timer has locked to exactly 60 Hz (phones run at 60.2-60.4), it smooths frame
+ * times with a running average that overshoots and is then paid back with steps of 0: the picture stood still for 0.42 x the
+ * time spent in the background, with music playing and frames being drawn (28 s away: 12 s). Hidden pause: no such debt. */
+uint64_t w64_qpc(void);
+static pthread_mutex_t g_clock_mx = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_clock_bg, g_clock_off;      /* tick the pause began (0: running), ticks spent in the background */
+static uint64_t game_clock(void)
+{
+    pthread_mutex_lock(&g_clock_mx);
+    uint64_t t = (g_clock_bg ? g_clock_bg : w64_qpc()) - g_clock_off;
+    pthread_mutex_unlock(&g_clock_mx);
+    return t;
+}
+/* SDL hands the background / foreground events to event watchers only, from the thread that pumps events */
+static bool SDLCALL clock_watch(void *ud, SDL_Event *e)
+{
+    (void)ud;
+    if (e->type != SDL_EVENT_WILL_ENTER_BACKGROUND && e->type != SDL_EVENT_DID_ENTER_FOREGROUND) return true;
+    pthread_mutex_lock(&g_clock_mx);
+    uint64_t now = w64_qpc(), away = 0;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) { if (!g_clock_bg) g_clock_bg = now; }
+    else if (g_clock_bg) { away = now - g_clock_bg; g_clock_off += away; g_clock_bg = 0; }
+    pthread_mutex_unlock(&g_clock_mx);
+    if (away) w64_log("[sdl] game clock skipped %.1f s in the background", (double)away / 1e7);
+    return true;
+}
+static void SDL_GetPerformanceCounter_(CPU *c) { RET(game_clock()); }
+
 static void SDL_CreateWindow_(CPU *c)
 {
     SDL_WindowFlags fl = (SDL_WindowFlags)A(3);
@@ -201,6 +231,8 @@ static void SDL_CreateWindow_(CPU *c)
     SDL_Window *w = SDL_CreateWindow(AS(0), AI(1), AI(2), fl);
     w64_log("[sdl] CreateWindow %dx%d flags %#llx -> %p", AI(1), AI(2), (unsigned long long)fl, (void *)w);
     w64_apply_render_size(w);
+    static bool watching;
+    if (!watching) watching = SDL_AddEventWatch(clock_watch, NULL);
     RET((uintptr_t)w);
 }
 static void SDL_SetWindowFullscreen_(CPU *c)
@@ -501,7 +533,6 @@ static void SDL_PollEvent_(CPU *c)
 /* Windows-shaped performance counter (10 MHz, small values): host counters in
  * nanoseconds since boot overflow `counter * 1000000 / freq` style code. */
 uint64_t w64_qpc(void);
-static void SDL_GetPerformanceCounter_(CPU *c) { RET(w64_qpc()); }
 static void SDL_GetPerformanceFrequency_(CPU *c) { RET(10000000ull); }
 
 /* ------------------------------------------------------------------ CPU / platform */
