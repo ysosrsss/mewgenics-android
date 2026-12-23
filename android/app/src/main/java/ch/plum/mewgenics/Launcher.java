@@ -4,15 +4,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.Icon;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -118,7 +115,6 @@ class Launcher extends Activity {
         userDir(this).mkdirs();
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        publishMenuShortcut(prefs.getBoolean(PREF_SKIP_MENU, false));
         // "Open the game directly": not when the menu has something to say (nothing imported, first start, a crash)
         if (b == null && prefs.getBoolean(PREF_SKIP_MENU, false) && !ACTION_MENU.equals(getIntent().getAction())
                 && GameImporter.installed(gameDir(this)) && !Prepare.running() && !Prepare.needed(this)
@@ -233,10 +229,7 @@ class Launcher extends Activity {
         row(p, R.string.hdr_mods, modStatus, v -> show(PAGE_MODS), arrow());
 
         Switch direct = toggle(prefs.getBoolean(PREF_SKIP_MENU, false));
-        direct.setOnCheckedChangeListener((v, on) -> {
-            prefs.edit().putBoolean(PREF_SKIP_MENU, on).apply();
-            publishMenuShortcut(on);
-        });
+        direct.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean(PREF_SKIP_MENU, on).apply());
         row(p, R.string.hdr_direct, text(getString(R.string.direct_help), 12.5f, DIM), v -> direct.toggle(), direct);
 
         row(p, R.string.hdr_more, text(getString(R.string.more_help), 12.5f, DIM), v -> show(PAGE_MORE), arrow());
@@ -400,19 +393,6 @@ class Launcher extends Activity {
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (right != null && shown != PAGE_MAIN) show(PAGE_MAIN); else super.onBackPressed();
-    }
-
-    /** With "Open the game directly" on, a long press on the app's icon still leads to the menu. */
-    private void publishMenuShortcut(boolean on) {
-        try {
-            ShortcutManager sm = getSystemService(ShortcutManager.class);
-            if (sm == null) return;
-            if (!on) { sm.removeAllDynamicShortcuts(); return; }
-            Intent i = new Intent(ACTION_MENU).setClass(this, Menu.class);
-            sm.setDynamicShortcuts(java.util.Collections.singletonList(new ShortcutInfo.Builder(this, "menu")
-                    .setShortLabel(getString(R.string.shortcut_menu)).setActivity(GameIcon.current(this))
-                    .setIcon(Icon.createWithResource(this, GameIcon.on(this) ? R.mipmap.ic_black : R.mipmap.ic_launcher)).setIntent(i).build()));
-        } catch (RuntimeException ignored) { }      // the home screen may refuse; the switch itself still works
     }
 
     // ---- the pieces

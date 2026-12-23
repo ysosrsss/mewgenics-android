@@ -177,9 +177,6 @@ final class GameIcon {
     static boolean on(Context c) { return enabled(c, true) && !enabled(c, false); }
     static boolean asking(Context c) { return enabled(c, true) && enabled(c, false); }
 
-    /** The icon that long-press shortcuts belong to. */
-    static ComponentName current(Context c) { return alias(c, on(c)); }
-
     private static File file(Context c) { return new File(c.getFilesDir(), "game_paw.png"); }
 
     /** The game's paw, or null while the app's own is in use. */
