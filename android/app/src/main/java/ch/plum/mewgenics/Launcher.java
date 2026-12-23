@@ -118,6 +118,7 @@ class Launcher extends Activity {
         // "Menu" on the held icon is in res/xml/shortcuts.xml now; test builds of 0.4.2 added another one
         android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
         if (sm != null) sm.removeAllDynamicShortcuts();
+        GameIcon.revive(this);
         // "Open the game directly": not when the menu has something to say (nothing imported, first start, a crash)
         if (b == null && prefs.getBoolean(PREF_SKIP_MENU, false) && !ACTION_MENU.equals(getIntent().getAction())
                 && GameImporter.installed(gameDir(this)) && !Prepare.running() && !Prepare.needed(this)

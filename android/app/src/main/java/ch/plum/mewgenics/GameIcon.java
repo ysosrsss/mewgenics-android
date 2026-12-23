@@ -192,6 +192,19 @@ final class GameIcon {
         return sm != null && pinned(sm) != null;
     }
 
+    private static ShortcutInfo shortcut(Context c, boolean black, Icon icon) {
+        // the same intent as the icon in the list of apps: a running game comes to the front instead of being started again
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(alias(c, black))
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        return new ShortcutInfo.Builder(c, ID).setShortLabel(c.getString(R.string.app_name)).setActivity(alias(c, black))
+                .setIcon(icon).setIntent(i).build();
+    }
+
+    private static boolean update(ShortcutManager sm, ShortcutInfo s) {
+        sm.enableShortcuts(Collections.singletonList(ID));
+        return sm.updateShortcuts(Collections.singletonList(s));
+    }
+
     /** Reads the icon and asks the home screen to add it; finish() or cancel() follows. Returns 0 or what went wrong. */
     static int ask(Context c, File exe) {
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
@@ -201,15 +214,8 @@ final class GameIcon {
             try (FileOutputStream o = new FileOutputStream(file(c))) { paw(b).compress(Bitmap.CompressFormat.PNG, 100, o); }
             // The small icon in the corner is that of the activity the shortcut belongs to. It has to be on before that.
             enable(c, true, true);
-            // the same intent as the icon in the list of apps: a running game comes to the front instead of being started again
-            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(alias(c, true))
-                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            ShortcutInfo s = new ShortcutInfo.Builder(c, ID).setShortLabel(c.getString(R.string.app_name)).setActivity(alias(c, true))
-                    .setIcon(Icon.createWithAdaptiveBitmap(adaptive(b))).setIntent(i).build();
-            if (pinned(sm) != null) {               // still there from the last time, greyed out
-                sm.enableShortcuts(Collections.singletonList(ID));
-                if (sm.updateShortcuts(Collections.singletonList(s))) return 0;
-            } else if (sm.requestPinShortcut(s, null)) return 0;
+            ShortcutInfo s = shortcut(c, true, Icon.createWithAdaptiveBitmap(adaptive(b)));
+            if (pinned(sm) != null ? update(sm, s) : sm.requestPinShortcut(s, null)) return 0;      // pinned: from the last time
         } catch (IOException | RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
         if (!on(c)) cancel(c);          // on: only the shortcut was missing
         return R.string.icon_failed;
@@ -223,11 +229,25 @@ final class GameIcon {
         enable(c, true, false);
     }
 
-    /** Back to the app's own icon. Only the player can take the other one off the home screen; until then it is grey. */
+    /** Back to the app's own icon. Only the player can take the shortcut off the home screen, so it gets that icon too. */
     static void off(Context c) {
+        enable(c, false, true);         // a shortcut can only belong to an activity that is on
+        plain(c);
+        enable(c, true, false);
+    }
+
+    private static void plain(Context c) {
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
-        try { if (sm != null && pinned(sm) != null) sm.disableShortcuts(Collections.singletonList(ID), c.getString(R.string.icon_is_off)); }
-        catch (RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
-        cancel(c);
+        try {
+            if (sm != null && pinned(sm) != null) update(sm, shortcut(c, false, Icon.createWithResource(c, R.mipmap.ic_launcher)));
+        } catch (RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
+    }
+
+    /** A shortcut that is grey and dead although the app's own icon is in use, as the first trial versions left it. */
+    static void revive(Context c) {
+        ShortcutManager sm = c.getSystemService(ShortcutManager.class);
+        if (sm == null || enabled(c, true)) return;
+        ShortcutInfo p = pinned(sm);
+        if (p != null && !p.isEnabled()) plain(c);
     }
 }

@@ -114,6 +114,5 @@
     <string name="icon_no_game">Import the game first: the icon comes from your Mewgenics.exe.</string>
     <string name="icon_unsupported">Your home screen does not take icons from apps.</string>
     <string name="icon_failed">Could not use the icon of the game.</string>
-    <string name="icon_is_off">This icon is switched off. You can remove it.</string>
     <string name="btn_icon_again">Add it to the home screen again</string>
 </resources>

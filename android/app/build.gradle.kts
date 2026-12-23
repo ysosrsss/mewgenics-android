@@ -11,7 +11,7 @@ android {
         applicationId = System.getenv("MEW_APP_ID")?.ifEmpty { null } ?: "io.github.ysosrsss.mewgenics"
         minSdk = 29
         targetSdk = 35
-        versionCode = 19
+        versionCode = 20
         versionName = "0.4.2"
         ndk { abiFilters += "arm64-v8a" }
         val libMain = file("src/main/jniLibs/arm64-v8a/libmain.so")

@@ -114,6 +114,5 @@
     <string name="icon_no_game">Importiere zuerst das Spiel: Das Symbol kommt aus deiner Mewgenics.exe.</string>
     <string name="icon_unsupported">Dein Startbildschirm nimmt keine Symbole von Apps an.</string>
     <string name="icon_failed">Das Symbol des Spiels ließ sich nicht verwenden.</string>
-    <string name="icon_is_off">Dieses Symbol ist ausgeschaltet. Du kannst es entfernen.</string>
     <string name="btn_icon_again">Wieder zum Startbildschirm hinzufügen</string>
 </resources>
