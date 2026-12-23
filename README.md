@@ -6,6 +6,9 @@ OpenGL ES — no emulator, no Wine, no Box64. **Bring your own copy of the game.
 This continues the original port by **zwaetschge** (0.3.7), whose repository is gone. It keeps the original look and adds
 fixes and speed.
 
+**Download:** the APK is in [Releases](../../releases/latest). For updates, add `https://github.com/ysosrsss/mewgenics-android` to
+[Obtainium](https://github.com/ImranR98/Obtainium). Then see [Install and play](#install-and-play).
+
 **What is better than in 0.3.7** (measured on a OnePlus 12, warm phone, house with 8 cats and rain):
 
 | | 0.3.7 | 0.4.0 |
@@ -16,8 +19,9 @@ fixes and speed.
 | Mods (add, switch on and off in the start menu), logs of the last five starts | no | yes |
 
 Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested on one
-phone, a OnePlus 12. Other devices should work, but are not tested: please open an issue with the log (**Export Log** on the
-start screen).
+phone, a OnePlus 12: the house, the end of the day, saves, the first fights in The Alley, switching to other apps, and a small
+mod. Not tested yet: big fights, the Caves, mods made by others, and other devices. If something goes wrong, please open an
+issue with the log (**Export Log** on the start screen).
 
 Two modes are supported:
 - **Clean-Room Lazy JIT (`--lazy`, default / recommended):** An on-device Rust + `iced-x86` +
@@ -68,9 +72,6 @@ built-in low-memory profile), ~6 GB free storage for the game data.
 
 ### Option A: Clean-Room Lazy JIT APK (recommended, ~3 minutes, no EXE needed at build time)
 
-Or download the prebuilt clean-room APK from [GitHub Releases](../../releases) — it contains zero
-game code and works with your Steam `Mewgenics.exe` on-device.
-
 ```sh
 git clone <this repository> mewgenics-android && cd mewgenics-android
 docker build -t mewgenics-build docker/                     # Rust + NDK + Android SDK
@@ -81,6 +82,8 @@ This compiles `jit/` (`libmewjit.a`), links `libmain.so` (~12 MB, zero lifted co
 `out/Mewgenics-Android-Lazy-<version>.apk`.
 
 ### Option B: Expert AOT Static Recompilation (requires Steam build `1.1.21239`)
+
+Not tested since 0.3.7. An APK built this way contains code made from the game: keep it to yourself.
 
 You need the Steam build the AOT lift settings target: `Mewgenics.exe` **1.1.21239**, SHA-256
 `4127cd6a792ae528bca6f65a8873dd61789591937d87656c2b586a5e30eb77ea`, Docker, and ~20 GB of disk.
@@ -97,7 +100,7 @@ first time) and writes `out/Mewgenics-Android-<version>.apk`. To sign with your 
 
 ## Install and play
 
-1. `adb install -r out/Mewgenics-Android-<version>.apk`
+1. Install the APK from [Releases](../../releases/latest), or your own: `adb install -r out/Mewgenics-Android-Lazy-<version>.apk`.
 2. Put `Mewgenics.exe` and `resources.gpak` (5.1 GB) from your Steam folder on the device — either
    in the launcher with "Import game data" (pick the Mewgenics folder), or copy both files to
    `Android/data/io.github.ysosrsss.mewgenics/files/game/` or `Android/obb/io.github.ysosrsss.mewgenics/`.

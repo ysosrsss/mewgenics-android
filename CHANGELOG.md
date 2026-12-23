@@ -13,7 +13,7 @@ New here:
   of it (37 ms). Such writes now go through a small staging buffer.
 - A loading screen in place of the black one while the game starts.
 - **Mods in the start menu:** add from a ZIP file or a folder, switch on and off, delete. Mods with a Windows DLL are switched
-  off, with a note that a DLL does not run here.
+  off, with a note that a DLL does not run here. Checked with a small test mod that changes a text in the house.
 - **Fix: importing a game update.** `Mewgenics.exe` is always copied, and `resources.gpak` whenever its size or date differs.
   Before, a new file of the same size as the old one was skipped. An import that stops half way leaves the old version whole.
 
