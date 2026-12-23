@@ -1,43 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mewgenics</string>
-    <string name="subtitle_lazy">Clean-Room Lazy JIT für Android (v%1$s)</string>
-    <string name="subtitle_aot">Statische Rekompilierung für Android (v%1$s · AOT)</string>
 
     <string name="btn_play">Spielen</string>
     <string name="btn_import_data">Spieldaten importieren</string>
-    <string name="btn_clear_jit">JIT-Cache leeren</string>
-    <string name="btn_import_save">PC-Save importieren (.sav)</string>
-    <string name="btn_export_save">Save exportieren</string>
+    <string name="btn_clear_jit">Übersetzten Code löschen</string>
     <string name="btn_cancel">Abbrechen</string>
 
-    <string name="hdr_saves">Spielstände (PC ↔ Android)</string>
-    <string name="hdr_render_res">Render-Auflösung</string>
+    <string name="hdr_saves">Spielstände</string>
+    <string name="hdr_render_res">Bildgröße</string>
     <string name="hdr_fps">Bilder pro Sekunde</string>
-    <string name="fps_30">30 – gleichmäßiger auf langsameren Handys, kühler, schont den Akku</string>
+    <string name="fps_30">30</string>
     <string name="fps_60">60</string>
-    <string name="fps_none">Keine Grenze – bis zur Bildrate des Displays, für schnelle Handys</string>
+    <string name="fps_none">Keine Grenze</string>
     <string name="hdr_language">Sprache des Spiels</string>
     <string name="settings_failed">Die Einstellungen des Spiels konnten nicht geändert werden.</string>
-    <string name="hdr_touch">Touch-Steuerung</string>
+    <string name="hdr_touch">Maustasten auf dem Bildschirm</string>
 
     <string name="res_low">Ultra-Leistung (max. 960 px Breite – höchste FPS auf Einsteiger-GPUs)</string>
     <string name="res_perf">Leistung (max. 1280 px Breite – flüssiger bei Regen &amp; großen Kämpfen)</string>
     <string name="res_std">Standard (max. 1920 px Breite – guter Mix aus Schärfe &amp; Tempo)</string>
     <string name="res_full">Volle Bildschirmauflösung (am schärfsten, braucht mehr GPU-Leistung)</string>
 
-    <string name="touch_pill_label">Schwebende Maus-Buttons (R = Rechtsklick, M = Mittelklick / Taktikansicht)</string>
+    <string name="touch_pill_label">R = Rechtsklick, M = Mittelklick / Taktikansicht</string>
     <string name="touch_help">• R tippen → nächster Tipp ist ein Rechtsklick (Untersuchen / Umdrehen). R gedrückt halten → Dauer-Rechtsklick.\n• M tippen → Mittelklick (Taktikansicht ein/aus). Auch per 2-Finger-Tipp (Rechtsklick) oder 3-Finger-Tipp (Mittelklick) nutzbar.\n• Die Leiste lässt sich am Griff verschieben oder mit › einklappen.</string>
     <string name="help_footer">Spieldaten: Mewgenics.exe und resources.gpak (~5,1 GB) aus deiner eigenen Steam-Installation (Import-Ordner: %1$s oder Plum Hub OBB: %2$s).\n\nPC-Saves findest du unter %%APPDATA%%\\Glaiel Games\\Mewgenics\\&lt;SteamID&gt;\\saves\\steamcampaign01.sav.</string>
 
     <string name="status_data_found">Spieldaten gefunden (resources.gpak %1$.2f GB, %2$s).</string>
     <string name="source_imported">importiert</string>
     <string name="source_plum_hub">von Plum Hub</string>
-    <string name="status_jit_cache_ready">JIT-Cache bereit (%1$.1f MB).</string>
-    <string name="status_jit_first_run">Lazy JIT: Der erste Start kompiliert Spielfunktionen direkt auf dem Gerät in den Cache.</string>
+    <string name="status_jit_cache_ready">Übersetzter Code: %1$.0f MB.</string>
+    <string name="status_jit_first_run">Der erste Start bereitet das Spiel für dieses Handy vor. Nur einmal, bis zu einigen Minuten.</string>
     <string name="status_loading">Wird geladen …</string>
     <string name="status_preparing">Das Spiel wird für dieses Gerät vorbereitet: %1$d %%. Nur einmal, bis zu einigen Minuten.</string>
-    <string name="status_jit_cleared">JIT-Cache geleert (%1$d Dateien). Wird beim nächsten Start neu erstellt.</string>
+    <string name="status_jit_cleared">Übersetzter Code gelöscht (%1$d Dateien). Er wird vor dem nächsten Start neu erstellt.</string>
     <string name="status_no_data">Noch keine Spieldaten. Bitte importieren.</string>
     <string name="status_ready_suffix"> Bereit zum Spielen.</string>
     <string name="status_copying">Kopiere %1$s … %2$.2f / %3$.2f GB%4$s</string>
@@ -75,7 +71,7 @@
 
     <string name="hdr_diagnostics">Diagnose</string>
     <string name="btn_copy_log">Protokoll kopieren (100 Zeilen)</string>
-    <string name="btn_export_log">Log für GitHub exportieren</string>
+    <string name="btn_export_log">Protokoll exportieren (GitHub)</string>
     <string name="status_log_copied">Diagnose-Header und letzte 100 Logzeilen in die Zwischenablage kopiert.</string>
     <string name="status_log_exporting">Log wird exportiert …</string>
     <string name="status_log_exported">Log für GitHub exportiert (%1$d KB).</string>
@@ -99,4 +95,18 @@
     <string name="mod_too_many">zu viele Dateien</string>
     <string name="mod_no_space">nicht genug freier Speicher</string>
     <string name="mod_failed">Der Mod konnte nicht geändert werden: %1$s</string>
+    <string name="subtitle">Inoffizielle Android-Portierung · %1$s</string>
+    <string name="fps_help">30 läuft auf langsameren Handys gleichmäßiger und schont den Akku.</string>
+    <string name="btn_import">Importieren</string>
+    <string name="btn_export">Exportieren</string>
+    <string name="mods_empty">Keine</string>
+    <string name="mods_count">%1$d von %2$d aktiv</string>
+    <string name="hdr_direct">Spiel direkt öffnen</string>
+    <string name="direct_help">Das Symbol überspringt dieses Menü. Zurück: Symbol halten und „Menü“ antippen.</string>
+    <string name="shortcut_menu">Menü</string>
+    <string name="hdr_more">Mehr</string>
+    <string name="more_help">Bildgröße, Maustasten, Spieldateien, Protokoll</string>
+    <string name="hdr_game_files">Spieldateien</string>
+    <string name="status_ready">Bereit zum Spielen.</string>
+    <string name="back_from">%1$s. Zurück</string>
 </resources>
