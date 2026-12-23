@@ -12,6 +12,10 @@ New here:
 - **Fix: a stutter every few seconds.** The game adds new shapes to one 80 MB buffer; for 160 bytes the Adreno driver copied all
   of it (37 ms). Such writes now go through a small staging buffer.
 - A loading screen in place of the black one while the game starts.
+- **Mods in the start menu:** add from a ZIP file or a folder, switch on and off, delete. Mods with a Windows DLL are switched
+  off, with a note that a DLL does not run here.
+- **Fix: importing a game update.** `Mewgenics.exe` is always copied, and `resources.gpak` whenever its size or date differs.
+  Before, a new file of the same size as the old one was skipped. An import that stops half way leaves the old version whole.
 
 From [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by espi0207, without its second screen, menu and look:
 - **Its faster JIT (0.5.0).** The whole game is translated once before the first start (11 s on a OnePlus 12, with a progress
@@ -20,6 +24,8 @@ From [MewDroid Duo](https://github.com/espi0207/mewdroid-duo) by espi0207, witho
 - A missing file no longer costs a read of its folder (0.5.1): the game looks for its save's side files 480 times a second.
 - No crash when the adventure box picks up a cat at the end of the night (a bug of the game itself).
 - Mods: every folder in `files/game/mods/` is loaded.
+- The functions that run on the host are found by their code in versions of the game nobody has listed (0.5.1); here also the
+  two behind the crash at the end of the night.
 - Importing a PC save works on Android 13 and older too, and the system bars no longer stay over the game on Android 13.
 - The logs of the last five starts are kept; a save export can no longer pick the wrong slot.
 

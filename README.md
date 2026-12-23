@@ -13,7 +13,7 @@ fixes and speed.
 | Frames per second in the house | 11–12 | about 60 |
 | Stutter of ~40 ms every few seconds | yes | gone |
 | Picture frozen after coming back from another app | up to 0.4 × the time away | gone |
-| Mods folder, logs of the last five starts | no | yes |
+| Mods (add, switch on and off in the start menu), logs of the last five starts | no | yes |
 
 Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested on one
 phone, a OnePlus 12. Other devices should work, but are not tested: please open an issue with the log (**Export Log** on the
@@ -109,10 +109,13 @@ first time) and writes `out/Mewgenics-Android-<version>.apk`. To sign with your 
 
 **Game updates:** when Steam updates Mewgenics, import `Mewgenics.exe` and `resources.gpak` again, always both from the same
 version; the game is then translated once more. Tested with 1.1.21239. The beta 1.2.21765 is known to the app, but was only
-tested in MewDroid Duo. Other versions should start, but slower, because the app does not know where their hottest functions are.
+tested in MewDroid Duo. In any other version the app looks for the game's hottest functions by their code; where it does not
+find one, that part only runs slower.
 
-**Mods:** put each mod in its own folder in `Android/data/io.github.ysosrsss.mewgenics/files/game/mods/`. No spaces in the
-name; a name that starts with `_` is switched off.
+**Mods:** **Add mod** on the start screen takes a ZIP file or a folder. Tick a mod to switch it on; it works from the next
+start of the game. Mods that change game files (folders like `data`, `swfs`, `textures`, `audio`, `levels`) can work. Mods with a
+DLL, and mod loaders like Mewjector, cannot: a DLL is a Windows program. Unpack 7z and RAR archives first. The mods are in
+`Android/data/io.github.ysosrsss.mewgenics/files/game/mods/`, loaded in the order of their folder names.
 
 Touch controls: tap = click (on a battle tile the first tap previews the move, the second confirms —
 the game's own hover-then-click), drag with one finger = drag (cats into the house, items),
