@@ -15,7 +15,7 @@
 - **Less work per frame in the house** (measured only on a PC so far: a quarter less for the game's thread, without the graphics driver):
   numbers the game reads from its save hundreds of times in every frame are remembered until the save changes, and looking up
   children by name no longer copies the name. Sound channels in which nothing plays are not mixed.
-- **Less work after the start:** the pictures of the game are unpacked by Android's own zlib and compressed three times as fast (on a PC),
+- **Less work after the start:** the pictures of the game are unpacked by Android's own zlib and compressed almost three times as fast (on a PC),
   with the same result.
 
 The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.

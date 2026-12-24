@@ -1,5 +1,7 @@
 /* runtime/src/dxt5.c against stb_dxt.h: the same bytes for random and picture-like blocks, and how much faster it is.
  *   clang -O2 -fwrapv -ffp-contract=off -o /tmp/dxt5 tools/dxt5_test.c runtime/src/dxt5.c -lm && /tmp/dxt5 [millions of blocks] */
+#define STB_DXT_STATIC
+#define STB_DXT_IMPLEMENTATION
 #include "../third_party/stb/stb_dxt.h"
 #include <stdint.h>
 #include <stdio.h>
