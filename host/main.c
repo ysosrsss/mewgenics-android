@@ -8,6 +8,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include <time.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -36,7 +37,10 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
 static void *timeout_thread(void *arg)
 {
     int secs = (int)(intptr_t)arg;
-    for (unsigned left = (unsigned)secs; left; ) left = sleep(left);     /* the CPU profiler's signals cut it short */
+    struct timespec end, t;
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    end.tv_sec += secs;
+    do { sleep(1); clock_gettime(CLOCK_MONOTONIC, &t); } while (t.tv_sec < end.tv_sec);     /* the CPU profiler's signals cut sleep short */
     w64_log("[host] timeout after %d s", secs);
     w64_shutdown(0);
     return NULL;

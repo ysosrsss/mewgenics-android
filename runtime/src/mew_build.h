@@ -6,6 +6,7 @@
 typedef struct {
     uint64_t dxt5, tinfl, file_sum, filebuf_read;           /* hle_libs.c, gpak_sum.c */
     uint64_t make_sound, play_sound;                       /* w64_jit.c, null guards */
+    uint64_t find_child, sql_get, sql_finalize, sql_changes, mix_submix;    /* w64_jit.c, entry hooks */
     uint64_t malloc, jmp_malloc, realloc, free, jmp_free, strmap_find, memcmp, memmove;    /* w64_jit.c, install_natives */
 } MewBuild;
 

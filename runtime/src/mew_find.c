@@ -30,6 +30,15 @@ static const struct { size_t at; uint32_t len, first; uint64_t hash; int nskip; 
       355, 388, 467, 483, 495, 511, 538, 551 } },
     { offsetof(MewBuild, play_sound), 984, 0x48c48b48, 0x2032a352f4a2a3d2ull, 25, { 67, 128, 149, 183, 219, 254, 267,
       291, 296, 312, 323, 371, 406, 419, 443, 448, 495, 552, 632, 661, 678, 831, 914, 925, 980 } },
+    { offsetof(MewBuild, find_child), 744, 0x245c8948, 0x299543ae1ebeed68ull, 14, { 78, 120, 192, 246, 317, 339,
+      372, 443, 465, 609, 658, 707, 726, 739 } },
+    { offsetof(MewBuild, sql_get), 478, 0x2444894c, 0x20d141372106d5efull, 13, { 55, 86, 226, 250, 260, 278, 296,
+      306, 373, 430, 439, 467, 473 } },
+    { offsetof(MewBuild, sql_finalize), 271, 0x245c8948, 0x1252a72de4ea600eull, 12, { 54, 64, 71, 84, 96, 106,
+      147, 168, 197, 207, 234, 244 } },
+    { offsetof(MewBuild, sql_changes), 12, 0x80910148, 0x99c993ef3e6498f4ull, 0, { 0 } },
+    { offsetof(MewBuild, mix_submix), 694, 0x56555340, 0x5b246f4fe600b6e6ull, 14, { 32, 224, 242, 277, 316, 328, 340,
+      361, 383, 404, 601, 642, 654, 679 } },
 };
 
 static uint64_t code_hash(const uint8_t *p, uint32_t len, const uint16_t *skip, int nskip)

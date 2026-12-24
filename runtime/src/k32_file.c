@@ -104,6 +104,11 @@ static uint32_t errno_to_win(int e)
     return 31; /* ERROR_GEN_FAILURE */
 }
 
+/* For the reads from the save that w64_jit.c remembers: how often anything may have changed a file, and how often this thread
+ * asked about one by name (SQLite does before each read of a database that is a file). */
+_Atomic uint32_t w64_file_writes;
+__thread uint32_t w64_file_asks;
+
 /* ------------------------------------------------------------------ file objects */
 typedef struct { int fd; int is_dir; int std; char path[1024]; } fobj_t;
 #define STD_IN  0x00000000F0000010ull
@@ -187,6 +192,7 @@ static void settings_defaults(const char *path)
 
 static uint64_t open_file(const char *path, uint32_t access, uint32_t disp, uint32_t flags)
 {
+    w64_file_writes++;
     size_t pl = strlen(path);
     if (lowmem() && pl > 13 && !strcmp(path + pl - 13, "/settings.txt") && !(access & 0x40000000)) settings_defaults(path);
     if (!strcasecmp(path + (strlen(path) > 4 ? strlen(path) - 4 : 0), "/nul") ) {
@@ -275,6 +281,7 @@ static void WriteFile_(CPU *c)
     } else {
         n = write(o->fd, AP(1), AU(2));
     }
+    if (!o->std) w64_file_writes++;
     if (n < 0) { w64_set_last_error(errno_to_win(errno)); RET(0); }
     if (A(3)) wr32(A(3), (uint32_t)n);
     RET(1);
@@ -324,6 +331,7 @@ static void GetFileType_(CPU *c)
 }
 static void SetEndOfFile_(CPU *c)
 {
+    w64_file_writes++;
     fobj_t *o = fobj(A(0));
     if (!o) RET(0);
     off_t p = lseek(o->fd, 0, SEEK_CUR);
@@ -378,6 +386,7 @@ static void GetFileInformationByHandleEx_(CPU *c)
 }
 static void SetFileInformationByHandle_(CPU *c)
 {
+    w64_file_writes++;
     fobj_t *o = fobj(A(0));
     if (!o) RET(0);
     uint32_t cls = AU(1);
@@ -403,6 +412,7 @@ static void SetFileInformationByHandle_(CPU *c)
 typedef struct { int fd; uint64_t size; uint32_t prot; } mapobj_t;
 static void CreateFileMappingW_(CPU *c)
 {
+    w64_file_writes++;
     fobj_t *o = fobj(A(0));
     mapobj_t *m = calloc(1, sizeof *m);
     m->fd = o ? o->fd : -1;
@@ -449,6 +459,7 @@ static int fill_attr_data(const char *p, uint8_t *b)
 }
 static void GetFileAttributesW_(CPU *c)
 {
+    w64_file_asks++;
     char p[1024]; struct stat st;
     host_path_w(AW(0), p, sizeof p);
     if (stat(p, &st)) { w64_set_last_error(errno_to_win(errno)); RET(0xFFFFFFFFu); }
@@ -456,6 +467,7 @@ static void GetFileAttributesW_(CPU *c)
 }
 static void GetFileAttributesA_(CPU *c)
 {
+    w64_file_asks++;
     char p[1024]; struct stat st;
     w64_host_path(AS(0), p, sizeof p);
     if (stat(p, &st)) { w64_set_last_error(errno_to_win(errno)); RET(0xFFFFFFFFu); }
@@ -463,6 +475,7 @@ static void GetFileAttributesA_(CPU *c)
 }
 static void GetFileAttributesExW_(CPU *c)
 {
+    w64_file_asks++;
     char p[1024];
     host_path_w(AW(0), p, sizeof p);
     if (!fill_attr_data(p, AP(2))) { w64_set_last_error(errno_to_win(errno)); RET(0); }
@@ -485,6 +498,7 @@ static void RemoveDirectoryW_(CPU *c)
 }
 static void DeleteFileW_(CPU *c)
 {
+    w64_file_writes++;
     char p[1024];
     host_path_w(AW(0), p, sizeof p);
     if (unlink(p)) { w64_set_last_error(errno_to_win(errno)); RET(0); }
@@ -492,6 +506,7 @@ static void DeleteFileW_(CPU *c)
 }
 static void DeleteFileA_(CPU *c)
 {
+    w64_file_writes++;
     char p[1024];
     w64_host_path(AS(0), p, sizeof p);
     if (unlink(p)) { w64_set_last_error(errno_to_win(errno)); RET(0); }
@@ -499,6 +514,7 @@ static void DeleteFileA_(CPU *c)
 }
 static void MoveFileExW_(CPU *c)
 {
+    w64_file_writes++;
     char a[1024], b[1024];
     host_path_w(AW(0), a, sizeof a);
     host_path_w(AW(1), b, sizeof b);
@@ -508,6 +524,7 @@ static void MoveFileExW_(CPU *c)
 }
 static void CopyFileExW_(CPU *c)
 {
+    w64_file_writes++;
     char a[1024], b[1024];
     host_path_w(AW(0), a, sizeof a);
     host_path_w(AW(1), b, sizeof b);

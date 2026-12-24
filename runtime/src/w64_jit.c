@@ -104,6 +104,9 @@ static void jit_log_cb(const char *msg)
 }
 
 extern void dispatch(CPU *c, uint64_t target);
+extern void *w64_heap_alloc(size_t n);
+extern void  w64_heap_free(void *p);
+extern void *w64_heap_realloc(void *p, size_t n);
 
 /* ---- register sync between w64 CPU and Cranelift SeCpu ----
  * Twice for every call to the host, some 20,000 a frame in a fight. The flags stay out: no function gets or returns
@@ -229,22 +232,172 @@ static void skip_override_cb(uint64_t va)
  * "Cat_Placed_In_Box" on it. A cat that is in no scene yet gives make_sound a null scene (it reads [0+0x4b0]), and play_sound
  * then gets no object either. With a null first argument both return 0 instead, as make_sound does when it makes nothing:
  * the cat goes into the box without the sound. */
-static int32_t jit_null_guard(SeCpu *sc, uint64_t va)
+static inline int32_t skip_function(SeCpu *sc, uint64_t result)
 {
-    if (sc->r[1]) return 0;                             /* there is an object: run the game's function */
-    static int n;
-    if (n < 30) { n++; w64_log("[null] %#llx called without an object: skipped (caller %#llx)", (unsigned long long)va, (unsigned long long)rd64(sc->r[4])); }
-    sc->r[0] = 0;
+    sc->r[0] = result;
     sc->rip = rd64(sc->r[4]);
     sc->r[4] += 8;
     return 1;
 }
-/* before translating: the check is part of the translated code of these two functions */
-static void install_null_guards(const MewBuild *build)
+static int32_t null_guard(SeCpu *sc, uint64_t va)
+{
+    if (sc->r[1]) return 0;                             /* there is an object: run the game's function */
+    static int n;
+    if (n < 30) { n++; w64_log("[null] %#llx called without an object: skipped (caller %#llx)", (unsigned long long)va, (unsigned long long)rd64(sc->r[4])); }
+    return skip_function(sc, 0);
+}
+
+/* What the game's std::string destructor does: a function that gets a string by value destroys it */
+static void string_free(uint64_t s)
+{
+    uint64_t cap = rd64(s + 0x18);
+    if (cap > 15) {
+        uint64_t p = rd64(s);
+        w64_heap_free((void *)(uintptr_t)(cap + 1 < 0x1000 ? p : rd64(p - 8)));     /* a big one is aligned by hand */
+    }
+    wr64(s + 0x10, 0); wr64(s + 0x18, 15); wr8(s, 0);
+}
+
+extern int mew_find_child(const uint8_t *node, const uint8_t *str, int below, uint64_t *found);     /* mew_natives.c */
+static int32_t find_child(SeCpu *sc)
+{
+    uint64_t found;
+    static int off = -1;
+    if (off < 0) off = getenv("W64_NO_FAST_CHILD") != NULL;
+    if (off) return 0;
+    if (!mew_find_child((const uint8_t *)(uintptr_t)sc->r[1], (const uint8_t *)(uintptr_t)sc->r[2], sc->r[8] & 0xff, &found)) return 0;
+    string_free(sc->r[2]);
+    return skip_function(sc, found);
+}
+
+/* ---- Numbers the game reads from the save ----
+ * It keeps some of its state only in the save's SQLite tables and asks for it in every frame ("SELECT data FROM properties
+ * WHERE key = :key"): at home 17 % of the work of the game thread, for the same few numbers. Each time it prepares the
+ * statement anew, and SQLite looks for a journal on the disk. So a number is remembered, and "no such key" too, until
+ * something may have changed it. All of this must still be as it was when the game read it:
+ *   the connection, and its count of changed rows (sqlite3.nTotalChange: every INSERT, UPDATE and DELETE counts),
+ *   the count of files opened, written, renamed or deleted (another connection, another save),
+ * and there is no transaction (sqlite3.autoCommit), which could still be rolled back. Only on the thread that draws.
+ *   variant *sql_get(database *, variant *out, std::string table, const variant *key)
+ *   variant: +0 type (0 nothing, 2 text, 5 number), +8 the number or a pointer to the text */
+extern CPU *volatile w64_render_cpu;
+extern _Atomic uint32_t w64_file_writes;
+extern __thread uint32_t w64_file_asks;
+typedef struct { uint64_t db, changes, value; uint32_t writes, type; char table[16], key[72]; } sql_entry_t;
+static sql_entry_t g_sql[1024], g_sql_ask;
+static uint64_t g_sql_out, g_sql_rsp;
+static uint32_t g_sql_asks;
+static uint64_t g_sql_hits, g_sql_misses;
+static int g_sql_check;                     /* W64_SAVE_CHECK=1: read it anyway, and compare (sql_finalize) */
+static sql_entry_t g_sql_was;
+
+static sql_entry_t *sql_slot(const sql_entry_t *e)
+{
+    uint32_t h = 2166136261u;
+    for (const char *p = e->table; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    for (const char *p = e->key; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    return &g_sql[(h ^ h >> 15) & 1023];
+}
+static int32_t sql_get(SeCpu *sc)
+{
+    static int off = -1;
+    if (off < 0) { off = getenv("W64_NO_SAVE_CACHE") != NULL; g_sql_check = getenv("W64_SAVE_CHECK") != NULL; }
+    if (off || sc->execution_context != (void *)w64_render_cpu) return 0;
+    uint64_t db = rd64(sc->r[1]), out = sc->r[2], table = sc->r[8], key = sc->r[9], tlen = rd64(table + 0x10);
+    g_sql_out = 0;
+    if (!db || !rd8(db + 0x65) || rd32(key) != 2 || !rd64(key + 8) || rd64(table + 0x18) > 15) return 0;
+    sql_entry_t *a = &g_sql_ask;
+    const char *k = (const char *)(uintptr_t)rd64(key + 8);
+    size_t klen = strnlen(k, sizeof a->key);
+    if (klen == sizeof a->key || tlen >= sizeof a->table) return 0;
+    memcpy(a->table, (const void *)(uintptr_t)table, tlen); a->table[tlen] = 0;
+    memcpy(a->key, k, klen + 1);
+    a->db = db; a->changes = rd64(db + 0x80); a->writes = w64_file_writes;
+    const sql_entry_t *e = sql_slot(a);
+    g_sql_was.db = 0;
+    if (e->db == db && e->changes == a->changes && e->writes == a->writes && !strcmp(e->key, a->key) && !strcmp(e->table, a->table)) {
+        g_sql_hits++;
+        if (g_sql_check) { g_sql_was = *e; goto ask; }
+        wr32(out, e->type);
+        if (e->type) wr64(out + 8, e->value);
+        string_free(table);
+        return skip_function(sc, out);
+    }
+    g_sql_misses++;
+ask:
+    g_sql_out = out; g_sql_rsp = sc->r[4]; g_sql_asks = w64_file_asks;      /* sql_finalize sees the answer */
+    return 0;
+}
+/* sqlite3_finalize: the statement of the read above has run to its end (SQLITE_DONE), and `out` has what it found */
+static void sql_finalize(SeCpu *sc)
+{
+    if (!g_sql_out || sc->execution_context != (void *)w64_render_cpu) return;
+    uint64_t out = g_sql_out, stmt = sc->r[1];
+    g_sql_out = 0;
+    sql_entry_t *a = &g_sql_ask;
+    if (g_sql_was.db && stmt && rd64(stmt) == g_sql_was.db && rd32(g_sql_was.db + 0x50) == 101
+        && (rd32(out) != g_sql_was.type || (g_sql_was.type && rd64(out + 8) != g_sql_was.value)))
+        w64_log("[save] WRONG: %s.%s remembered %lld, is %lld", g_sql_was.table, g_sql_was.key, (long long)g_sql_was.value, (long long)rd64(out + 8));
+    if (!stmt || rd64(stmt) != a->db || sc->r[4] >= g_sql_rsp || g_sql_rsp - sc->r[4] > 0x1000) return;
+    if (rd32(a->db + 0x50) != 101 || !rd8(a->db + 0x65) || rd64(a->db + 0x80) != a->changes || w64_file_writes != a->writes) return;
+    if (w64_file_asks == g_sql_asks) return;                /* not a file: nobody would count its other writers */
+    a->type = rd32(out);
+    if (a->type != 0 && a->type != 5) return;
+    a->value = a->type ? rd64(out + 8) : 0;
+    *sql_slot(a) = *a;
+}
+void w64_jit_hook_stats(uint64_t *hits, uint64_t *misses) { *hits = g_sql_hits; *misses = g_sql_misses; g_sql_hits = g_sql_misses = 0; }
+
+/* ---- Silent sound channels ----
+ * The game has some 200 submix voices of FAudio (its sound library), and FAudio mixes each of them a hundred times a second, also
+ * when nothing plays in it: four locks, a pass over the samples per output, and clearing them again. Zeros add nothing to the
+ * mix, so a voice whose input is all zero is skipped, unless it has something that goes on sounding after its input ended:
+ * an effect, a filter, or a filter on an output.
+ *   voice: +0x08 flags (8: filter), +0x10 count and +0x14 list of outputs (12 bytes each, flags first; 0x80: filter),
+ *          +0x4c count of effects, +0x90 the lock of the outputs, +0xc8 count of samples, +0xd0 the samples (zero between passes) */
+#include <SDL3/SDL_mutex.h>
+static int32_t mix_submix(SeCpu *sc)
+{
+    uint64_t v = sc->r[1];
+    static int off = -1;
+    if (off < 0) off = getenv("W64_NO_SILENT_SKIP") != NULL;
+    if (off || (rd32(v + 8) & 8) || rd32(v + 0x4c)) return 0;
+    const uint64_t *s = (const uint64_t *)(uintptr_t)rd64(v + 0xd0);
+    uint32_t n = rd32(v + 0xc8), i = 0;
+    if (!s || (n & 1)) return 0;
+    for (n /= 2; i + 8 <= n; i += 8)
+        if (s[i] | s[i + 1] | s[i + 2] | s[i + 3] | s[i + 4] | s[i + 5] | s[i + 6] | s[i + 7]) return 0;
+    for (; i < n; i++) if (s[i]) return 0;
+    SDL_Mutex *m = (SDL_Mutex *)(uintptr_t)rd64(v + 0x90);
+    uint32_t filters = 0;
+    SDL_LockMutex(m);
+    for (uint32_t k = 0, c = rd32(v + 0x10); k < c; k++) filters |= rd32(rd64(v + 0x14) + 12 * (uint64_t)k) & 0x80;
+    SDL_UnlockMutex(m);
+    return filters ? 0 : skip_function(sc, 0);
+}
+
+static const MewBuild *g_hooked;
+static int32_t jit_entry_hook(SeCpu *sc, uint64_t va)
+{
+    if (va == g_hooked->find_child) return find_child(sc);
+    if (va == g_hooked->mix_submix) return mix_submix(sc);
+    if (va == g_hooked->sql_get) return sql_get(sc);
+    if (va == g_hooked->sql_finalize) { sql_finalize(sc); return 0; }
+    return null_guard(sc, va);
+}
+/* before translating: the call of the hook is part of the translated code of these functions */
+static void install_hooks(const MewBuild *build)
 {
     w64_jit_clear_hooks();
     if (!build) return;
-    w64_jit_set_entry_hook((void *)(uintptr_t)jit_null_guard);
+    g_hooked = build;
+    w64_jit_set_entry_hook((void *)(uintptr_t)jit_entry_hook);
+    if (build->find_child) w64_jit_hook_va(build->find_child);
+    if (build->mix_submix) w64_jit_hook_va(build->mix_submix);
+    if (build->sql_get && build->sql_finalize && build->sql_changes) {
+        w64_jit_hook_va(build->sql_get);
+        w64_jit_hook_va(build->sql_finalize);
+    }
     if (build->make_sound) w64_jit_hook_va(build->make_sound);
     if (build->play_sound) w64_jit_hook_va(build->play_sound);
 }
@@ -252,9 +405,6 @@ static void install_null_guards(const MewBuild *build)
 /* ---- malloc, free and realloc of the game's CRT, called straight from translated code ----
  * They only wrap HeapAlloc, HeapFree and HeapReAlloc. Going there takes two or three guest calls, a full register copy each way and
  * the import dispatch. Same heap, so blocks mix freely with HeapAlloc's. */
-extern void *w64_heap_alloc(size_t n);
-extern void  w64_heap_free(void *p);
-extern void *w64_heap_realloc(void *p, size_t n);
 static SeNtFn64 g_guest_malloc, g_guest_realloc;
 
 static inline int32_t nat_ret(SeCpu *sc)
@@ -345,7 +495,7 @@ int mew_pretranslate(const uint8_t *exe, size_t len, const char *cache_dir, int 
                      int32_t (*progress)(void *, int32_t, int32_t), void *ctx)
 {
     int found;
-    install_null_guards(mew_build_of(exe, len, &found));
+    install_hooks(mew_build_of(exe, len, &found));
     return w64_jit_pretranslate(exe, len, cache_dir, threads, progress, ctx);
 }
 
@@ -360,7 +510,7 @@ int w64_jit_setup(const char *userdir)
     w64_jit_set_log_hook((void *)(uintptr_t)jit_log_cb);
     w64_jit_set_eh_hook((void *)(uintptr_t)w64_jit_eh_call);
     w64_for_each_override(skip_override_cb);
-    install_null_guards(mew_build);
+    install_hooks(mew_build);
     announce_natives();
 #ifdef __ANDROID__
     char chk[92] = "";

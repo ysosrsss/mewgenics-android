@@ -1034,6 +1034,12 @@ static void *cpu_profiler(void *arg)
         }
         nth = 0;
         if (vaf) fflush(vaf);
+#ifdef W64_LAZY_JIT
+        extern void w64_jit_hook_stats(uint64_t *, uint64_t *);
+        uint64_t hits, misses;
+        w64_jit_hook_stats(&hits, &misses);
+        w64_log("[prof] reads of the save: %llu remembered, %llu asked", (unsigned long long)hits, (unsigned long long)misses);
+#endif
         prof_report(g_prof, total, game ? 60 : 20);
         memset(g_prof, 0, sizeof g_prof);
         last = now; cpu0 = cpu; total = 0;

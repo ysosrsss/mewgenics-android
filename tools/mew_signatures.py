@@ -6,7 +6,8 @@ function, data) and a hash of the others. No code of the game is written out. Ev
 agree, or it stops. Addresses come from runtime/src/mew_build.c, in the order of the executables there. Needs objdump."""
 import re, struct, subprocess, sys
 
-NAMES = ['malloc', 'realloc', 'free', 'strmap_find', 'memcmp', 'memmove', 'dxt5', 'tinfl', 'make_sound', 'play_sound']
+NAMES = ['malloc', 'realloc', 'free', 'strmap_find', 'memcmp', 'memmove', 'dxt5', 'tinfl', 'make_sound', 'play_sound',
+         'file_sum', 'filebuf_read', 'find_child', 'sql_get', 'sql_finalize', 'sql_changes', 'mix_submix']
 BASE = 0x140000000
 src = open(__file__.rsplit('/', 2)[0] + '/runtime/src/mew_build.c').read()
 
@@ -25,7 +26,7 @@ def image(path):
 
 def signature(path, img, va):
     d, off, fn = img
-    r = va - BASE; end = fn[r][0]
+    r = va - BASE; end = fn[r][0] if r in fn else r + d[off(r):off(r) + 64].index(b'\xc3\xcc') + 1      # a leaf is not listed
     while end in fn and fn[end][1]: end = fn[end][0]          # the rest of a function split in several entries
     n = end - r; code = d[off(r):off(r) + n]; skip = []
     out = subprocess.run(['objdump', '-d', '-M', 'intel', '-w', f'--start-address={va}', f'--stop-address={va + n}', path],

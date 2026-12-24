@@ -12,8 +12,10 @@
 
 uint64_t *mew_strmap_find(const uint8_t *map, uint64_t *ret, const uint8_t *key, uint64_t hash);
 uint32_t mew_memcmp(const void *a, const void *b, size_t n);
+int mew_find_child(const uint8_t *node, const uint8_t *str, int below, uint64_t *found);
 typedef uint64_t (__attribute__((ms_abi)) *guest_memcmp)(const void *, const void *, size_t);
 typedef uint64_t (__attribute__((ms_abi)) *guest_memmove)(void *, const void *, size_t);
+typedef uint64_t (__attribute__((ms_abi)) *guest_child)(const uint8_t *, uint8_t *, uint64_t);
 typedef uint64_t *(__attribute__((ms_abi)) *guest_find)(const uint8_t *, uint64_t *, const uint8_t *, uint64_t);
 
 static int map_exe(const char *path)
@@ -57,6 +59,68 @@ static void make_str(uint8_t *s, size_t len, const char *alphabet)
     for (size_t i = 0; i < len; i++) b[i] = (uint8_t)alphabet[rnd() % strlen(alphabet)];
     memcpy(s + 0x10, &len, 8);
     memcpy(s + 0x18, &cap, 8);
+}
+
+/* find_child: random clips. The kinds come from functions like those of the game's node classes. Names of up to 15 bytes: the game
+ * would allocate for longer ones, and there is no heap here. */
+static uint8_t g_kind_code[4][8];
+static uint64_t g_kind_vt[4];
+static uint8_t *make_node(int depth, uint8_t **all, int *n)
+{
+    static char names[64][16];
+    uint8_t *o = calloc(1, 0xb0 + 4 * 8);
+    int kind = (int)(rnd() % 4), cnt = (kind == 1 || kind == 2 || !depth) && depth < 6 ? (int)(rnd() % 7) : 0;
+    if (!depth) cnt = 1 + (int)(rnd() % 9);
+    uint64_t vt = (uint64_t)(uintptr_t)&g_kind_vt[kind];
+    char *nm = names[rnd() % 64];
+    if (!*nm && rnd() % 16) for (size_t k = 0, l = rnd() % 12; k < l; k++) nm[k] = "ab"[rnd() % 2];
+    uint64_t np = (uint64_t)(uintptr_t)nm;
+    memcpy(o, &vt, 8); memcpy(o + 0x48, &np, 8);
+    uint32_t cap = cnt > 4 ? (uint32_t)cnt + (uint32_t)(rnd() % 3) : 4, c32 = (uint32_t)cnt;
+    memcpy(o + 0xa8, &cap, 4); memcpy(o + 0xac, &c32, 4);
+    uint8_t *kids = o + 0xb0;
+    if (cap > 4) { kids = calloc(cap, 8); uint64_t kp = (uint64_t)(uintptr_t)kids; memcpy(o + 0xb0, &kp, 8); }
+    all[(*n)++ & 4095] = o;
+    for (int i = 0; i < cnt; i++) {
+        uint64_t q = rnd() % 12 && *n < 4000 ? (uint64_t)(uintptr_t)make_node(depth + 1, all, n) : 0;
+        memcpy(kids + 8 * i, &q, 8);
+    }
+    return o;
+}
+static long test_children(void)
+{
+    static const uint32_t kinds[4] = { 0, 1, 2, 16 };
+    static uint8_t *all[4096];
+    uint8_t *code = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    memset(g_kind_code, 0xcc, sizeof g_kind_code);
+    for (int k = 0; k < 4; k++) {
+        uint8_t *f = g_kind_code[k];
+        if (k) { f[0] = 0xb8; memcpy(f + 1, &kinds[k], 4); f[5] = 0xc3; } else { f[0] = 0x33; f[1] = 0xc0; f[2] = 0xc3; }
+        g_kind_vt[k] = (uint64_t)(uintptr_t)code + 8 * (uint64_t)k;
+    }
+    memcpy(code, g_kind_code, sizeof g_kind_code);
+    guest_child game = (guest_child)(uintptr_t)mew_build->find_child;
+    long tests = 0, found = 0, bad = 0, left = 0;
+    for (int t = 0; t < 3000; t++) {
+        int n = 0;
+        uint8_t *root = make_node(0, all, &n);
+        for (int k = 0; k < 60; k++) {
+            uint8_t a[32], b[32];
+            make_str(a, rnd() % 12, "ab");
+            memcpy(b, a, 32);
+            int below = (int)(rnd() % 2);
+            uint64_t h = 0, g;
+            if (!mew_find_child(root, b, below, &h)) { left++; continue; }
+            g = game(root, a, (uint64_t)below);
+            tests++; found += g != 0;
+            if (g != h && bad++ < 5) fprintf(stderr, "find_child differs: game %#llx host %#llx\n", (unsigned long long)g, (unsigned long long)h);
+        }
+    }
+    uint8_t dots[32]; uint64_t h;
+    make_str(dots, 6, ".");
+    bad += mew_find_child(make_node(0, all, &(int){ 0 }), dots, 0, &h) != 0;        /* a path is the game's business */
+    printf("find_child: %ld searches (%ld found, %ld left to the game), %ld different\n", tests, found, left, bad);
+    return bad;
 }
 
 int main(int argc, char **argv)
@@ -124,5 +188,5 @@ int main(int argc, char **argv)
         if ((g != (uint64_t)(uintptr_t)(p + to) || memcmp(p, q, sizeof p)) && vbad++ < 5) fprintf(stderr, "memmove differs: n %zu from %zu to %zu\n", n, from, to);
     }
     printf("memmove: %ld moves, %ld different\n", vt, vbad);
-    return bad != 0 || mbad != 0 || vbad != 0;
+    return bad != 0 || mbad != 0 || vbad != 0 || test_children() != 0;
 }

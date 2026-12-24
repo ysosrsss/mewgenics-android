@@ -22,7 +22,7 @@ const CACHE_MAGIC: &[u8; 8] = b"MEWJIT01";
 // android/app/build.gradle.kts reads this line: the app translates the game again when it changes.
 // Our own numbers, above 100: the layout is that of MewDroid Duo's format 6, but the code has other entry hooks (only the
 // null guards of runtime/src/w64_jit.c), so a file must never be shared with it. Raise it when the hooks change.
-pub const CACHE_VERSION: u32 = 108;
+pub const CACHE_VERSION: u32 = 109;
 const HEADER_LEN: usize = 32;
 const RECORD_LEN: usize = 28;
 const RECORD_MAGIC: u32 = 0x5245_4331; // "REC1"
