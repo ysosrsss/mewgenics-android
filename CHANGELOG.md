@@ -17,6 +17,7 @@
   children by name no longer copies the name. Sound channels in which nothing plays are not mixed.
 - **Less work after the start:** the pictures of the game are unpacked by Android's own zlib and compressed almost three times as fast (on a PC),
   with the same result.
+- **Less waiting for memory while loading:** small blocks the game gave back are kept for it, 80 % of its requests instead of 28 %.
 
 The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.
 
