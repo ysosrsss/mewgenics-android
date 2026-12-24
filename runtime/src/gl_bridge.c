@@ -267,39 +267,55 @@ static int read_mhz(int cpu, const char *what)
     if (f) { if (fscanf(f, "%d", &khz) != 1) khz = 0; fclose(f); }
     return khz / 1000;
 }
+/* Asking Android and reading the clocks may take a while, so a thread of its own does it, never the game's. */
+static pthread_mutex_t g_phone_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_phone[200];
+static volatile int g_game_cpu;
+static void *phone_thread(void *arg)
+{
+    (void)arg;
+    void *lib = dlopen("libandroid.so", RTLD_NOW);
+    void *(*acquire)(void) = lib ? (void *(*)(void))dlsym(lib, "AThermal_acquireManager") : NULL;
+    float (*headroom)(void *, int) = lib ? (float (*)(void *, int))dlsym(lib, "AThermal_getThermalHeadroom") : NULL;
+    int (*status)(void *) = lib ? (int (*)(void *))dlsym(lib, "AThermal_getCurrentThermalStatus") : NULL;
+    void *therm = acquire ? acquire() : NULL;
+    for (;; sleep(4)) {
+        char b[sizeof g_phone] = "";
+        size_t n = 0;
+        if (therm && headroom) n += (size_t)snprintf(b + n, sizeof b - n, " heat %.2f", (double)headroom(therm, 0));
+        if (therm && status) n += (size_t)snprintf(b + n, sizeof b - n, " status %d", status(therm));
+        int cpu = g_game_cpu;
+        n += (size_t)snprintf(b + n, sizeof b - n, " cpu%d %d MHz, limits", cpu, read_mhz(cpu, "scaling_cur_freq"));
+        for (int i = 0, was = -1; i < 16 && n < sizeof b; i++) {
+            int top = read_mhz(i, "cpuinfo_max_freq"), lim = read_mhz(i, "scaling_max_freq");
+            if (!lim || top * 10000 + lim == was) continue;
+            was = top * 10000 + lim;
+            n += (size_t)snprintf(b + n, sizeof b - n, " %d/%d", lim, top);
+        }
+        pthread_mutex_lock(&g_phone_lock);
+        memcpy(g_phone, b, sizeof b);
+        pthread_mutex_unlock(&g_phone_lock);
+    }
+    return NULL;
+}
 static void log_perf(uint64_t now, uint64_t span, uint64_t game_cpu)
 {
     static uint64_t all_last, images_last, images_ns_last;
-    static void *(*acquire)(void); static float (*headroom)(void *, int); static int (*status)(void *); static void *therm;
     static int first = 1;
     uint64_t all = process_cpu_ns(), im = __atomic_load_n(&w64_images, __ATOMIC_RELAXED), ims = __atomic_load_n(&w64_images_ns, __ATOMIC_RELAXED);
-    char screens[200], heat[64] = "", clocks[128] = "";
+    char screens[200], phone[sizeof g_phone];
     w64_screens(screens, sizeof screens);
+    g_game_cpu = sched_getcpu();
     if (first) {
-        void *lib = dlopen("libandroid.so", RTLD_NOW);
-        if (lib) {
-            acquire = (void *(*)(void))dlsym(lib, "AThermal_acquireManager");
-            headroom = (float (*)(void *, int))dlsym(lib, "AThermal_getThermalHeadroom");
-            status = (int (*)(void *))dlsym(lib, "AThermal_getCurrentThermalStatus");
-        }
-        if (acquire) therm = acquire();
+        pthread_t t;
+        if (!pthread_create(&t, NULL, phone_thread, NULL)) pthread_detach(t);
     }
-    if (therm) {
-        size_t n = 0;
-        if (headroom) n = (size_t)snprintf(heat, sizeof heat, " heat %.2f", (double)headroom(therm, 0));
-        if (status) snprintf(heat + n, sizeof heat - n, " status %d", status(therm));
-    }
-    int cpu = sched_getcpu();
-    size_t n = (size_t)snprintf(clocks, sizeof clocks, " cpu%d %d MHz, limits", cpu, read_mhz(cpu, "scaling_cur_freq"));
-    for (int i = 0, was = -1; i < 16 && n < sizeof clocks; i++) {
-        int top = read_mhz(i, "cpuinfo_max_freq"), lim = read_mhz(i, "scaling_max_freq");
-        if (!lim || top * 10000 + lim == was) continue;
-        was = top * 10000 + lim;
-        n += (size_t)snprintf(clocks + n, sizeof clocks - n, " %d/%d", lim, top);
-    }
+    pthread_mutex_lock(&g_phone_lock);
+    memcpy(phone, g_phone, sizeof phone);
+    pthread_mutex_unlock(&g_phone_lock);
     uint64_t other = all - all_last > game_cpu ? all - all_last - game_cpu : 0;
-    w64_log("[perf] %.0f s: %s | other threads %.2f cores | pictures %llu in %.0f ms |%s%s", (double)(now - g_t0) / 1e9, screens,
-            first ? 0.0 : (double)other / (double)span, (unsigned long long)(im - images_last), (double)(ims - images_ns_last) / 1e6, heat, clocks);
+    w64_log("[perf] %.0f s: %s | other threads %.2f cores | pictures %llu in %.0f ms |%s", (double)(now - g_t0) / 1e9, screens,
+            first ? 0.0 : (double)other / (double)span, (unsigned long long)(im - images_last), (double)(ims - images_ns_last) / 1e6, phone);
     first = 0; all_last = all; images_last = im; images_ns_last = ims;
 }
 
