@@ -15,8 +15,7 @@
 #include "w64.h"
 #include "mew_build.h"
 #include <stddef.h>
-#define STB_DXT_IMPLEMENTATION
-#include "../../third_party/stb/stb_dxt.h"
+#include <zlib.h>
 
 void w64_add_override(uint64_t va, w64_fn fn, const char *name);
 void gpak_sum_init(void);
@@ -24,10 +23,31 @@ void gpak_sum_init(void);
 _Static_assert(sizeof(tinfl_decompressor) <= 0x2af8, "host tinfl_decompressor must fit the guest's slot");
 _Static_assert(offsetof(tinfl_decompressor, m_check_adler32) == 0x1c, "m_check_adler32 offset");
 
+/* All 1280 bitmaps come in one piece, 280 MB that become 2.2 GB, and the output is written straight to where it belongs (flags:
+ * a zlib header, no wrapping buffer). Those go to the system's zlib: Android's is Chromium's, with NEON. Whatever it does not
+ * finish (bad data, no room) is done again by miniz, which then says what the game expects. */
+static int zlib_all(tinfl_decompressor *r, const uint8_t *in, size_t *in_size, uint8_t *out, size_t *out_size)
+{
+    z_stream z = { .next_in = (Bytef *)(uintptr_t)in, .avail_in = (uInt)*in_size, .next_out = out, .avail_out = (uInt)*out_size };
+    if (*in_size > 0x7fffffff || *out_size > 0x7fffffff || inflateInit(&z) != Z_OK) return 0;
+    int st = inflate(&z, Z_FINISH);
+    inflateEnd(&z);
+    if (st != Z_STREAM_END) return 0;
+    *in_size = z.total_in;
+    *out_size = z.total_out;
+    r->m_state = 34;                                            /* the last state of tinfl_decompress */
+    r->m_check_adler32 = r->m_z_adler32 = (mz_uint32)z.adler;
+    return 1;
+}
 /* tinfl_status tinfl_decompress(tinfl_decompressor *r, const mz_uint8 *pIn_buf_next, size_t *pIn_buf_size,
  *     mz_uint8 *pOut_buf_start, mz_uint8 *pOut_buf_next, size_t *pOut_buf_size, const mz_uint32 decomp_flags) */
 static void hle_tinfl_decompress(CPU *c)
 {
+    static int zlib = -1;
+    if (zlib < 0) zlib = getenv("W64_NO_ZLIB") == NULL;
+    tinfl_decompressor *r = (tinfl_decompressor *)AP(0);
+    if (zlib && r->m_state == 0 && (AU(6) & 7) == (TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF)
+        && AP(3) == AP(4) && zlib_all(r, (const uint8_t *)AP(1), (size_t *)AP(2), (uint8_t *)AP(4), (size_t *)AP(5))) RET(0 /* TINFL_STATUS_DONE */);
     tinfl_status st = tinfl_decompress((tinfl_decompressor *)AP(0), (const mz_uint8 *)AP(1), (size_t *)AP(2),
                                        (mz_uint8 *)AP(3), (mz_uint8 *)AP(4), (size_t *)AP(5), AU(6));
     RET((uint32_t)(int32_t)st);
@@ -37,22 +57,10 @@ static void hle_tinfl_decompress(CPU *c)
  * rcx = dest, rdx = src (w*4 bytes per row), r8d = w, r9d = h; blocks row-major, 16 bytes each,
  * a block row in dest is w*4 bytes. The game calls the colour block with mode left in r8 from the
  * previous call; the normal mode is used here. */
+void mew_dxt5_image(uint8_t *dst, const uint8_t *src, int w, int h);         /* dxt5.c */
 static void hle_dxt5_image(CPU *c)
 {
-    uint8_t *dst = AP(0);
-    const uint8_t *src = AP(1);
-    int w = AI(2), h = AI(3);
-    if (h > 0) {
-        int bh = (h - 1) / 4 + 1, bw = w > 0 ? (w - 1) / 4 + 1 : 0;
-        size_t stride = (size_t)w * 4;
-        for (int by = 0; by < bh; by++)
-            for (int bx = 0; bx < bw; bx++) {
-                uint8_t blk[64];
-                const uint8_t *s = src + (size_t)by * 4 * stride + (size_t)bx * 16;
-                for (int r = 0; r < 4; r++) memcpy(blk + 16 * r, s + (size_t)r * stride, 16);
-                stb_compress_dxt_block(dst + (size_t)by * stride + (size_t)bx * 16, blk, 1, STB_DXT_NORMAL);
-            }
-    }
+    mew_dxt5_image(AP(0), AP(1), AI(2), AI(3));
     RETV();
 }
 

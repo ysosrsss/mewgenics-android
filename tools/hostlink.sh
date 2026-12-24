@@ -25,5 +25,5 @@ fi
 objs=""
 for o in build/host/gen/*.o; do b=$(basename $o); [ -f build/host/gen0/$b ] && continue; objs="$objs $o"; done
 for o in build/host/gen0/*.o; do objs="$objs $o"; done
-clang -o build/host/mewhost build/host/rt/*.o $XL $objs -Lbuild/sdl3-host/install/lib -Wl,-rpath,$ROOT/build/sdl3-host/install/lib -lSDL3 -lGL -lpthread -ldl -lm
+clang -o build/host/mewhost build/host/rt/*.o $XL $objs -Lbuild/sdl3-host/install/lib -Wl,-rpath,$ROOT/build/sdl3-host/install/lib -lSDL3 -lGL -lpthread -ldl -lm -lz
 ls -la build/host/mewhost

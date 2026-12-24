@@ -68,7 +68,7 @@ endif()
 # -fsigned-char: plain char is unsigned on arm64 but signed on the x86 host the runtime is developed on.
 target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -g -fwrapv -fno-strict-aliasing -ffp-contract=off -fsigned-char -Wno-unused-function>
     $<$<COMPILE_LANGUAGE:CXX>:-O2 -std=c++17>)
-target_link_libraries(main PRIVATE SDL3::SDL3-shared glslang glslang-default-resource-limits SPIRV spirv-cross-glsl spirv-cross-core log android m)
+target_link_libraries(main PRIVATE SDL3::SDL3-shared glslang glslang-default-resource-limits SPIRV spirv-cross-glsl spirv-cross-core log android m z)
 if(W64_LAZY_JIT)
   target_link_libraries(main PRIVATE "${MEW_JIT_LIB}" dl)
 endif()
