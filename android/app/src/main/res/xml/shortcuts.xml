@@ -1,14 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Holding the app's icon always leads to the start menu, also with "Open the game directly" on. -->
+<!-- What holding the app's icon offers, also with "Open the game directly" on. See Open.java. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="play"
+        android:enabled="true"
+        android:icon="@drawable/sc_play"
+        android:shortcutShortLabel="@string/shortcut_play">
+        <intent
+            android:action="ch.plum.mewgenics.PLAY"
+            android:targetPackage="io.github.ysosrsss.mewgenics"
+            android:targetClass="ch.plum.mewgenics.Open" />
+    </shortcut>
     <shortcut
         android:shortcutId="start_menu"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/sc_menu"
         android:shortcutShortLabel="@string/shortcut_menu">
         <intent
             android:action="ch.plum.mewgenics.MENU"
             android:targetPackage="io.github.ysosrsss.mewgenics"
-            android:targetClass="ch.plum.mewgenics.Menu" />
+            android:targetClass="ch.plum.mewgenics.Open" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="mods"
+        android:enabled="true"
+        android:icon="@drawable/sc_mods"
+        android:shortcutShortLabel="@string/shortcut_mods">
+        <intent
+            android:action="ch.plum.mewgenics.MODS"
+            android:targetPackage="io.github.ysosrsss.mewgenics"
+            android:targetClass="ch.plum.mewgenics.Open" />
     </shortcut>
 </shortcuts>

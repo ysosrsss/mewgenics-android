@@ -103,6 +103,8 @@
     <string name="mods_count">%1$d von %2$d aktiv</string>
     <string name="hdr_direct">Spiel direkt öffnen</string>
     <string name="direct_help">Das Symbol überspringt dieses Menü. Zurück: „Menü“ antippen, während das Spiel lädt.</string>
+    <string name="shortcut_play">Spielen</string>
+    <string name="shortcut_mods">Mods</string>
     <string name="shortcut_menu">Menü</string>
     <string name="hdr_more">Mehr</string>
     <string name="more_help">Symbol, Bildgröße, Maustasten, Spieldateien, Protokoll</string>

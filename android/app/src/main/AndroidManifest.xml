@@ -21,6 +21,12 @@
             android:exported="true"
             android:theme="@style/Black"
             android:screenOrientation="sensorLandscape" />
+        <activity
+            android:name=".Open"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- The icons for the home screen, one of them on at a time (GameIcon). The first keeps the old name of the activity,
              so that icons already on a home screen stay there after an update. -->
         <activity-alias

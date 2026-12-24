@@ -48,6 +48,7 @@ class Launcher extends Activity {
     static final String EXTRA_DIRECT = "direct";            // this start of the game came without the menu
     static final String PREF_SKIP_MENU = "skip_menu";        // the icon opens the game, not this menu
     static final String ACTION_MENU = "ch.plum.mewgenics.MENU";
+    private static final String ACTION_PLAY = "ch.plum.mewgenics.PLAY", ACTION_MODS = "ch.plum.mewgenics.MODS";      // under the held icon
     static final String PREF_PILL_X = "pill_x";
     static final String PREF_PILL_Y = "pill_y";
 
@@ -115,11 +116,12 @@ class Launcher extends Activity {
         userDir(this).mkdirs();
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String act = getIntent().getAction();
         // "Menu" on the held icon is in res/xml/shortcuts.xml now; test builds of 0.4.2 added another one
         android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
         if (sm != null) sm.removeAllDynamicShortcuts();
         // "Open the game directly": not when the menu has something to say (nothing imported, first start, a crash)
-        if (b == null && prefs.getBoolean(PREF_SKIP_MENU, false) && !ACTION_MENU.equals(getIntent().getAction())
+        if (b == null && (ACTION_PLAY.equals(act) || prefs.getBoolean(PREF_SKIP_MENU, false) && !ACTION_MENU.equals(act) && !ACTION_MODS.equals(act))
                 && GameImporter.installed(gameDir(this)) && !Prepare.running() && !Prepare.needed(this)
                 && !lastStartFailed()) {
             launchGame(true);
@@ -157,7 +159,7 @@ class Launcher extends Activity {
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
-        show(b == null ? getIntent().getIntExtra("page", PAGE_MAIN) : b.getInt("page"));
+        show(b == null ? getIntent().getIntExtra("page", ACTION_MODS.equals(act) ? PAGE_MODS : PAGE_MAIN) : b.getInt("page"));
         refresh();
     }
 
