@@ -102,7 +102,7 @@ final class LoadingView extends FrameLayout {
         }
     }
 
-    /** The game's paw if the player chose it, else the one of the app's icon without the empty border an icon needs: 66 of the drawing's 108 units, from (21, 22). */
+    /** The game's paw (GameIcon), before the import the one of the app's icon without the empty border an icon needs: 66 of the drawing's 108 units, from (21, 22). */
     static ImageView paw(Context c, int px, int color) {
         ImageView v = new ImageView(c);
         v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);

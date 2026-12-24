@@ -27,8 +27,9 @@
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoDisplay" />
-        <!-- The icons for the home screen, one of them on at a time (GameIcon). The first keeps the old name of the activity,
-             so that icons already on a home screen stay there after an update. -->
+        <!-- The icon for the home screen. It keeps the old name of the activity, so that icons already there stay after an update.
+             LauncherBlack is on only where a test build of 0.4.2 had put the game's icon on the home screen: without it the app
+             would have no icon there until GameIcon.undoShortcut has run. -->
         <activity-alias
             android:name=".Launcher"
             android:targetActivity=".Menu"
@@ -43,7 +44,6 @@
             android:name=".LauncherBlack"
             android:targetActivity=".Menu"
             android:enabled="false"
-            android:icon="@mipmap/ic_black"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

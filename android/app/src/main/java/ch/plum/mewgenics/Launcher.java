@@ -2,6 +2,7 @@ package ch.plum.mewgenics;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -63,9 +64,8 @@ class Launcher extends Activity {
     private final Button[] fps = new Button[3];
     private final LinearLayout[] page = new LinearLayout[4];
     private final TextView[] languages = new TextView[GameSettings.CODES.length];
-    private Switch iconSwitch;
-    private View iconAgain;
-    private boolean askedAway;
+    private LinearLayout left;
+    private File pawOf;
     private LinearLayout modList;
     private ScrollView right;
     private int shown = PAGE_MAIN;
@@ -76,18 +76,18 @@ class Launcher extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     /** Where the game data is imported to (Launcher import, USB copy). */
-    static File importDir(Activity a) { return new File(a.getExternalFilesDir(null), "game"); }
+    static File importDir(Context a) { return new File(a.getExternalFilesDir(null), "game"); }
     /** Where Plum Hub's store puts the app's companion files (its OBB folder). */
-    static File obbDir(Activity a) { return a.getObbDir(); }
+    static File obbDir(Context a) { return a.getObbDir(); }
     /** The game data the game runs from: the imported copy, else the Plum Hub download. */
-    static File gameDir(Activity a) {
+    static File gameDir(Context a) {
         File imp = importDir(a);
         if (GameImporter.installed(imp)) return imp;
         File obb = obbDir(a);
         if (obb != null && GameImporter.installed(obb)) return obb;
         return imp;
     }
-    static File userDir(Activity a) { return new File(a.getExternalFilesDir(null), "user"); }
+    static File userDir(Context a) { return new File(a.getExternalFilesDir(null), "user"); }
 
     static int getRenderMode(SharedPreferences prefs) {
         if (prefs.contains(PREF_RENDER_MODE)) return prefs.getInt(PREF_RENDER_MODE, 1);
@@ -114,6 +114,8 @@ class Launcher extends Activity {
         }
         importDir(this).mkdirs();
         userDir(this).mkdirs();
+
+        if (GameIcon.undoShortcut(this)) { restartMenu(); return; }
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String act = getIntent().getAction();
@@ -165,6 +167,14 @@ class Launcher extends Activity {
 
     // ---- left: the paw and Play
 
+    private void addPaw() {
+        int px = dp(getResources().getConfiguration().screenHeightDp < 480 ? 84 : 120);
+        pawOf = GameIcon.file(this);
+        android.widget.ImageView v = LoadingView.paw(this, px, LoadingView.PAW);
+        if (v.getScaleType() == android.widget.ImageView.ScaleType.MATRIX) v.setTranslationX(-px * 0.11f);     // the app's own has some room on its left
+        left.addView(v, 0, new LinearLayout.LayoutParams(px, px));
+    }
+
     private View leftSide() {
         // a phone lying down has 360 to 420 dp: Play and the lines below it must fit without scrolling
         boolean low = getResources().getConfiguration().screenHeightDp < 480;
@@ -172,10 +182,8 @@ class Launcher extends Activity {
         col.setGravity(Gravity.CENTER_VERTICAL);
         col.setPadding(dp(32), dp(12), dp(32), dp(12));
 
-        int paw = dp(low ? 84 : 120);
-        View mark = LoadingView.paw(this, paw, LoadingView.PAW);
-        if (!GameIcon.on(this)) mark.setTranslationX(-paw * 0.11f);      // the drawing has some room on its left
-        col.addView(mark, new LinearLayout.LayoutParams(paw, paw));
+        left = col;
+        addPaw();
         TextView title = text("MEWGENICS", 32, LoadingView.CREAM);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setMaxLines(1);
@@ -283,18 +291,6 @@ class Launcher extends Activity {
     private void morePage(LinearLayout p, SharedPreferences prefs) {
         back(p, R.string.hdr_more);
 
-        iconSwitch = toggle(GameIcon.on(this));
-        row(p, R.string.hdr_icon, text(getString(R.string.icon_help), 12.5f, DIM), v -> switchIcon(), iconSwitch);
-        // the player took it off the home screen
-        iconAgain = button(R.string.btn_icon_again, v -> {
-            int bad = GameIcon.ask(this, new File(gameDir(this), "Mewgenics.exe"));
-            if (bad != 0) status.setText(bad);
-            ui.postDelayed(this::refreshIcon, 1500);        // some home screens add it without a question
-        });
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ip.bottomMargin = dp(6);
-        p.addView(iconAgain, ip);
-
         // 4 steps: 960 px for Adreno 610 / Mali-G57 up to the screen's own resolution
         p.addView(sectionHeader(getString(R.string.hdr_render_res)));
         RadioGroup resGroup = new RadioGroup(this);
@@ -340,51 +336,10 @@ class Launcher extends Activity {
         p.addView(help);
     }
 
-    // ---- the game's own icon, see GameIcon
-
-    private void refreshIcon() {
-        iconAgain.setVisibility(GameIcon.on(this) && !GameIcon.isPinned(this) ? View.VISIBLE : View.GONE);
-    }
-
-    private void switchIcon() {
-        ui.removeCallbacks(iconTick);
-        if (GameIcon.on(this)) {
-            GameIcon.off(this);
-            restartMenu();
-            return;
-        }
-        if (GameIcon.asking(this)) return;
-        File exe = new File(gameDir(this), "Mewgenics.exe");
-        int bad = exe.isFile() ? GameIcon.ask(this, exe) : R.string.icon_no_game;
-        if (bad != 0) { status.setText(bad); return; }
-        iconSwitch.setChecked(true);
-        askedAway = false;
-        iconSince = android.os.SystemClock.uptimeMillis();
-        ui.postDelayed(iconTick, 400);
-    }
-
-    private long iconSince;
-
-    /** Most home screens put a question over the menu, some just add the icon. None says when the player answers "no". */
-    private final Runnable iconTick = new Runnable() {
-        @Override public void run() {
-            if (!GameIcon.asking(Launcher.this)) return;
-            if (GameIcon.isPinned(Launcher.this)) {
-                GameIcon.finish(Launcher.this);
-                restartMenu();
-            } else if (android.os.SystemClock.uptimeMillis() - iconSince < (askedAway ? 1500 : 6000)) {
-                ui.postDelayed(this, 300);
-            } else {
-                GameIcon.cancel(Launcher.this);
-                iconSwitch.setChecked(false);
-            }
-        }
-    };
-
     /** About 10 seconds after an icon is gone, Android closes the task that was opened from it, with the game if it runs there.
      *  So the menu goes on in a new task that belongs to no icon. */
     private void restartMenu() {
-        startActivity(new Intent(ACTION_MENU).setClass(this, Menu.class).putExtra("page", PAGE_MORE)
+        startActivity(new Intent(ACTION_MENU).setClass(this, Menu.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
         finishAndRemoveTask();
     }
@@ -621,19 +576,11 @@ class Launcher extends Activity {
         super.onResume();
         if (play != null && importer == null && !addingMod) refresh();
         if (play != null && (preparing || Prepare.running())) watchPrepare();
-        if (play != null) refreshIcon();
-        if (play != null && GameIcon.asking(this)) {
-            askedAway = true;
-            iconSince = android.os.SystemClock.uptimeMillis();
-            ui.removeCallbacks(iconTick);
-            ui.post(iconTick);
-        }
     }
 
     @Override protected void onPause() {
         super.onPause();
         ui.removeCallbacks(prepareTick);
-        ui.removeCallbacks(iconTick);
     }
 
     /** First start (or a new game file / code format): translate the game, then start it. */
@@ -685,6 +632,7 @@ class Launcher extends Activity {
 
     private void refresh() {
         boolean ok = GameImporter.installed(gameDir(this));
+        if (!java.util.Objects.equals(pawOf, GameIcon.file(this))) { left.removeViewAt(0); addPaw(); }      // the game was imported or updated
         enable(play, true);
         play.setText(ok ? R.string.btn_play : R.string.btn_import_data);
         long cacheBytes = BuildConfig.LAZY_JIT ? jitCacheBytes() : 0;

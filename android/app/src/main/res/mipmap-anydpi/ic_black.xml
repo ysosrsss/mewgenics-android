@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- While the game's own icon is on the home screen: phones draw the app's icon small into its corner, black on black. -->
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@android:color/black" />
-    <foreground android:drawable="@android:color/transparent" />
-</adaptive-icon>

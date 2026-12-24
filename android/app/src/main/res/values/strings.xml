@@ -111,10 +111,4 @@
     <string name="hdr_game_files">Game files</string>
     <string name="status_ready">Ready to play.</string>
     <string name="back_from">%1$s. Back</string>
-    <string name="hdr_icon">The game’s own icon</string>
-    <string name="icon_help">Takes the paw from your Mewgenics.exe for the home screen, this menu and the loading screen. In the list of apps the icon is then black.</string>
-    <string name="icon_no_game">Import the game first: the icon comes from your Mewgenics.exe.</string>
-    <string name="icon_unsupported">Your home screen does not take icons from apps.</string>
-    <string name="icon_failed">Could not use the icon of the game.</string>
-    <string name="btn_icon_again">Add it to the home screen again</string>
 </resources>

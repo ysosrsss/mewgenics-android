@@ -111,10 +111,4 @@
     <string name="hdr_game_files">Spieldateien</string>
     <string name="status_ready">Bereit zum Spielen.</string>
     <string name="back_from">%1$s. Zurück</string>
-    <string name="hdr_icon">Das Symbol des Spiels</string>
-    <string name="icon_help">Nimmt die Pfote aus deiner Mewgenics.exe für den Startbildschirm, dieses Menü und den Ladebildschirm. In der App-Liste ist das Symbol dann schwarz.</string>
-    <string name="icon_no_game">Importiere zuerst das Spiel: Das Symbol kommt aus deiner Mewgenics.exe.</string>
-    <string name="icon_unsupported">Dein Startbildschirm nimmt keine Symbole von Apps an.</string>
-    <string name="icon_failed">Das Symbol des Spiels ließ sich nicht verwenden.</string>
-    <string name="btn_icon_again">Wieder zum Startbildschirm hinzufügen</string>
 </resources>

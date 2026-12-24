@@ -4,10 +4,11 @@
 - **A new icon, a dripping paw,** in the start menu and on the loading screen too, in the same colours. It fills its place; before,
   phones put the cat small into a white square.
 - **A new start menu** that uses the whole screen: Play on the left, the options on the right, the rarely needed ones under "More".
-- **The game's own icon, if you like** (under "More"): the paw from your `Mewgenics.exe` on the home screen, in the menu and on the
-  loading screen. The app does not contain it. In the list of apps the icon is black meanwhile.
+- **The game's own paw** in the start menu and on the loading screen, taken from your `Mewgenics.exe` once the game is imported. The
+  app does not contain it, so on the home screen it keeps its own icon.
 - **"Open the game directly":** the icon skips the menu. A "Menu" button on the loading screen leads back to it, and so does holding
   the app's icon. After a start that failed the menu shows by itself.
+- **Holding the app's icon** offers Play, Menu and Mods.
 
 - **A shorter start:** 8.6 s instead of 13.7 s until the first picture on a OnePlus 12 (mean of 4 and 4 starts, by turns). The checksum of the 5 GB `resources.gpak` is taken once and again when the file
   changes, not at every start; files are read in one piece; translated shaders are kept; the translator uses vector instructions
@@ -19,6 +20,10 @@
 - **Less work after the start:** the pictures of the game are unpacked by Android's own zlib and compressed almost three times as fast (on a PC),
   with the same result.
 - **Less waiting for memory while loading:** small blocks the game gave back are kept for it, 80 % of its requests instead of 28 %.
+- **The start again:** 8.3 to 6.1 s on a OnePlus 12 (4 and 4 starts). The shapes the game cuts its drawings into, 135 000 of them at every start, are kept (about 80 MB), and
+  four threads instead of one unpack the pictures that are needed at once.
+- **The picture stands still for less time on the way into a fight:** 0.50 instead of 0.62 s on a OnePlus 12 (6 and 6 times) since PNG files
+  are read by Android's zlib and vector instructions, on top of about 2 to 1 s from the threads above.
 - Logs say more about speed: the screen the game is on, the work of its other threads, the heat and the clock limits of the phone.
 - Exported logs hold the five starts before the last one too.
 

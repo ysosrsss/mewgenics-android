@@ -8,11 +8,8 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
-import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.drawable.Icon;
 import android.util.Log;
 
@@ -25,13 +22,12 @@ import java.nio.ByteOrder;
 import java.util.Collections;
 
 /**
- * The icon in the player's own Mewgenics.exe instead of the app's: on the home screen, in the menu and on the loading screen.
- * Android lets an app change its icon only to one it brought along, but an app can ask the home screen to add a shortcut with
- * any picture. Phones draw the app's icon small into the corner of such a shortcut, so meanwhile that one is plain black.
+ * The paw of the game's icon, for the menu and the loading screen, from the player's own Mewgenics.exe: the picture belongs to the
+ * makers of the game, so it is neither in this app nor in its icon. Until the game is imported there is the app's own paw.
  */
 final class GameIcon {
-    private static final String ID = "own_icon";
     private static final int RT_ICON = 3, RT_GROUP_ICON = 14, MAX = 4 << 20;
+    private static final String PAW = "game_paw1-";       // the number: how paw() draws it
 
     private GameIcon() { }
 
@@ -127,17 +123,6 @@ final class GameIcon {
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
     }
 
-    /** What the home screen cuts its shape from: 108 units, of which it shows the middle 72. The paw reaches the edges of its
-     *  picture, so it gets 63 of them: round shapes need the room. */
-    private static Bitmap adaptive(Bitmap b) {
-        final int full = 432, shown = 252, m = (full - shown) / 2;
-        Bitmap out = Bitmap.createBitmap(full, full, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(out);
-        c.drawColor(Color.BLACK);
-        c.drawBitmap(b, null, new Rect(m, m, m + shown, m + shown), new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
-        return out;
-    }
-
     /** The paw alone, for the menu and the loading screen: the darker a pixel, the more see-through. */
     private static Bitmap paw(Bitmap b) {
         final int w = b.getWidth(), h = b.getHeight();
@@ -158,85 +143,47 @@ final class GameIcon {
 
     // ---- on the phone
 
-    /** Names of the two aliases in the manifest: the app's own icon and the black one. One of them is on at a time. */
-    private static ComponentName alias(Context c, boolean black) {
-        return new ComponentName(c, black ? "ch.plum.mewgenics.LauncherBlack" : "ch.plum.mewgenics.Launcher");
+    /** The paw made from this Mewgenics.exe, or null without one. A new version of the game may bring another picture. */
+    static File file(Context c) {
+        File exe = new File(Launcher.gameDir(c), "Mewgenics.exe");
+        return exe.isFile() ? new File(c.getFilesDir(), PAW + exe.length() + "-" + exe.lastModified() + ".png") : null;
     }
 
-    private static void enable(Context c, boolean black, boolean on) {
-        c.getPackageManager().setComponentEnabledSetting(alias(c, black), on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
-    }
-
-    private static boolean enabled(Context c, boolean black) {
-        int s = c.getPackageManager().getComponentEnabledSetting(alias(c, black));
-        return s == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ? !black : s == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
-    }
-
-    /** The game's icon is in use. While both are on, the home screen is still asking the player. */
-    static boolean on(Context c) { return enabled(c, true) && !enabled(c, false); }
-    static boolean asking(Context c) { return enabled(c, true) && enabled(c, false); }
-
-    private static File file(Context c) { return new File(c.getFilesDir(), "game_paw.png"); }
-
-    /** The game's paw, or null while the app's own is in use. */
-    static Bitmap paw(Context c) { return on(c) ? BitmapFactory.decodeFile(file(c).getPath()) : null; }
-
-    private static ShortcutInfo pinned(ShortcutManager sm) {
-        for (ShortcutInfo p : sm.getPinnedShortcuts()) if (ID.equals(p.getId())) return p;
-        return null;
-    }
-
-    static boolean isPinned(Context c) {
-        ShortcutManager sm = c.getSystemService(ShortcutManager.class);
-        return sm != null && pinned(sm) != null;
-    }
-
-    private static ShortcutInfo shortcut(Context c, boolean black, Icon icon) {
-        // the same intent as the icon in the list of apps: a running game comes to the front instead of being started again
-        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(alias(c, black))
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        return new ShortcutInfo.Builder(c, ID).setShortLabel(c.getString(R.string.app_name)).setActivity(alias(c, black))
-                .setIcon(icon).setIntent(i).build();
-    }
-
-    private static boolean update(ShortcutManager sm, ShortcutInfo s) {
-        sm.enableShortcuts(Collections.singletonList(ID));
-        return sm.updateShortcuts(Collections.singletonList(s));
-    }
-
-    /** Reads the icon and asks the home screen to add it; finish() or cancel() follows. Returns 0 or what went wrong. */
-    static int ask(Context c, File exe) {
-        ShortcutManager sm = c.getSystemService(ShortcutManager.class);
-        if (sm == null || !sm.isRequestPinShortcutSupported()) return R.string.icon_unsupported;
+    /** The game's paw, or null: not imported yet, or an icon that cannot be read. Slow (some 0.1 s) only the first time. */
+    static Bitmap paw(Context c) {
+        File f = file(c);
+        if (f == null) return null;
+        Bitmap b = f.isFile() ? BitmapFactory.decodeFile(f.getPath()) : null;
+        if (b != null) return b;
         try {
-            Bitmap b = withoutRim(fromExe(exe));
-            try (FileOutputStream o = new FileOutputStream(file(c))) { paw(b).compress(Bitmap.CompressFormat.PNG, 100, o); }
-            // The small icon in the corner is that of the activity the shortcut belongs to. It has to be on before that.
-            enable(c, true, true);
-            ShortcutInfo s = shortcut(c, true, Icon.createWithAdaptiveBitmap(adaptive(b)));
-            if (pinned(sm) != null ? update(sm, s) : sm.requestPinShortcut(s, null)) return 0;      // pinned: from the last time
+            b = paw(withoutRim(fromExe(new File(Launcher.gameDir(c), "Mewgenics.exe"))));
+            File[] old = c.getFilesDir().listFiles((d, n) -> n.startsWith("game_paw"));
+            if (old != null) for (File o : old) o.delete();
+            File part = File.createTempFile("paw", null, c.getCacheDir());      // the game runs in a process of its own and may do the same
+            try (FileOutputStream o = new FileOutputStream(part)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            if (!part.renameTo(f)) part.delete();
         } catch (IOException | RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
-        if (!on(c)) cancel(c);          // on: only the shortcut was missing
-        return R.string.icon_failed;
+        return b;
     }
 
-    /** The icon is on the home screen: the app's own one goes. */
-    static void finish(Context c) { enable(c, false, false); }
-
-    static void cancel(Context c) {
-        enable(c, false, true);
-        enable(c, true, false);
-    }
-
-    /** Back to the app's own icon. Only the player can take the shortcut off the home screen, so it gets that icon
-     *  too. Not disableShortcuts: the home screen of Android 11 loses its icons at the next start if one of them is grey. */
-    static void off(Context c) {
-        enable(c, false, true);         // a shortcut can only belong to an activity that is on
+    /** Test builds of 0.4.2 could put the game's icon on the home screen as a shortcut and made the app's own one black. Undone
+     *  here: the app's icon comes back, and the shortcut, which only the player can remove, gets it too and still starts the
+     *  game. True if there was something to undo: the menu then has to go on in a new task. */
+    static boolean undoShortcut(Context c) {
+        ComponentName own = new ComponentName(c, "ch.plum.mewgenics.Launcher"), black = new ComponentName(c, "ch.plum.mewgenics.LauncherBlack");
+        PackageManager pm = c.getPackageManager();
+        if (pm.getComponentEnabledSetting(black) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return false;
+        pm.setComponentEnabledSetting(own, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
         ShortcutManager sm = c.getSystemService(ShortcutManager.class);
         try {
-            if (sm != null && pinned(sm) != null) update(sm, shortcut(c, false, Icon.createWithResource(c, R.mipmap.ic_launcher)));
-        } catch (RuntimeException e) { Log.w("Mewgenics", "game icon", e); }
-        enable(c, true, false);
+            // not disableShortcuts: the home screen of Android 11 loses its icons at the next start if one of them is grey
+            if (sm != null) for (ShortcutInfo p : sm.getPinnedShortcuts()) if (p.getId().equals("own_icon"))
+                sm.updateShortcuts(Collections.singletonList(new ShortcutInfo.Builder(c, p.getId()).setShortLabel(c.getString(R.string.app_name)).setActivity(own)
+                        .setIcon(Icon.createWithResource(c, R.mipmap.ic_launcher))
+                        .setIntent(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(own)
+                                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)).build()));
+        } catch (RuntimeException e) { Log.w("Mewgenics", "shortcut", e); }
+        pm.setComponentEnabledSetting(black, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        return true;
     }
 }
