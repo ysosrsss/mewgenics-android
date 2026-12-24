@@ -16,6 +16,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
@@ -620,6 +621,7 @@ static uint64_t g_pic_list[PIC_MAX];
 static unsigned g_pic_n, g_pic_next, g_pic_busy;                /* all under g_pic_mu, also what follows */
 static uint64_t g_bulk_tex;                                     /* the loader is at work on this one; pictures g_bulk_i - 1 down to 0 are left */
 static uint32_t g_bulk_i, g_bulk_busy;
+int w64_game_visible(void);                                     /* gl_bridge.c */
 static int pic_take(uint64_t *e)                                /* with g_pic_mu held */
 {
     if (g_pic_next >= g_pic_n) return 0;
@@ -647,6 +649,12 @@ static void *pic_thread(void *arg)
             w64_call(c, k_pic_one, 1, e);
             pthread_mutex_lock(&g_pic_mu);
             if (--g_pic_busy == 0 && g_pic_next >= g_pic_n) pthread_cond_broadcast(&g_pic_done);
+        } else if (g_bulk_tex && g_bulk_i && !w64_game_visible()) {     /* until the first picture the game needs all cores itself */
+            struct timespec t;
+            clock_gettime(CLOCK_REALTIME, &t);
+            t.tv_nsec += 100000000;
+            if (t.tv_nsec >= 1000000000) { t.tv_sec++; t.tv_nsec -= 1000000000; }
+            pthread_cond_timedwait(&g_pic_go, &g_pic_mu, &t);
         } else if (g_bulk_tex && g_bulk_i && !*(volatile uint8_t *)(uintptr_t)(g_bulk_tex + 0xe0)) {       /* 0xe0: the game is ending */
             e = rd64(g_bulk_tex + 0x100) + (uint64_t)--g_bulk_i * 0x60;
             g_bulk_busy++;
