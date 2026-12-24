@@ -246,6 +246,63 @@ static void hint_frame(void)
     if (work > 0) g_hint.report(g_hint.s, work);
 }
 
+/* ---- What a log needs to explain a slow stretch ----
+ * After every [fps]: the time since the start, the screen, the work of all other threads (in cores), the pictures the game
+ * compressed meanwhile, how close Android is to slowing the phone down (1.00 = it does; Android 12+) and its thermal status,
+ * and the core of the game thread with the clock limit of each group of cores. */
+void w64_screens(char *out, size_t cap);        /* w64_jit.c */
+extern uint64_t w64_images, w64_images_ns;      /* hle_libs.c */
+static uint64_t process_cpu_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+static int read_mhz(int cpu, const char *what)
+{
+    char p[96];
+    snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/%s", cpu, what);
+    FILE *f = fopen(p, "r");
+    int khz = 0;
+    if (f) { if (fscanf(f, "%d", &khz) != 1) khz = 0; fclose(f); }
+    return khz / 1000;
+}
+static void log_perf(uint64_t now, uint64_t span, uint64_t game_cpu)
+{
+    static uint64_t all_last, images_last, images_ns_last;
+    static void *(*acquire)(void); static float (*headroom)(void *, int); static int (*status)(void *); static void *therm;
+    static int first = 1;
+    uint64_t all = process_cpu_ns(), im = __atomic_load_n(&w64_images, __ATOMIC_RELAXED), ims = __atomic_load_n(&w64_images_ns, __ATOMIC_RELAXED);
+    char screens[200], heat[64] = "", clocks[128] = "";
+    w64_screens(screens, sizeof screens);
+    if (first) {
+        void *lib = dlopen("libandroid.so", RTLD_NOW);
+        if (lib) {
+            acquire = (void *(*)(void))dlsym(lib, "AThermal_acquireManager");
+            headroom = (float (*)(void *, int))dlsym(lib, "AThermal_getThermalHeadroom");
+            status = (int (*)(void *))dlsym(lib, "AThermal_getCurrentThermalStatus");
+        }
+        if (acquire) therm = acquire();
+    }
+    if (therm) {
+        size_t n = 0;
+        if (headroom) n = (size_t)snprintf(heat, sizeof heat, " heat %.2f", (double)headroom(therm, 0));
+        if (status) snprintf(heat + n, sizeof heat - n, " status %d", status(therm));
+    }
+    int cpu = sched_getcpu();
+    size_t n = (size_t)snprintf(clocks, sizeof clocks, " cpu%d %d MHz, limits", cpu, read_mhz(cpu, "scaling_cur_freq"));
+    for (int i = 0, was = -1; i < 16 && n < sizeof clocks; i++) {
+        int top = read_mhz(i, "cpuinfo_max_freq"), lim = read_mhz(i, "scaling_max_freq");
+        if (!lim || top * 10000 + lim == was) continue;
+        was = top * 10000 + lim;
+        n += (size_t)snprintf(clocks + n, sizeof clocks - n, " %d/%d", lim, top);
+    }
+    uint64_t other = all - all_last > game_cpu ? all - all_last - game_cpu : 0;
+    w64_log("[perf] %.0f s: %s | other threads %.2f cores | pictures %llu in %.0f ms |%s%s", (double)(now - g_t0) / 1e9, screens,
+            first ? 0.0 : (double)other / (double)span, (unsigned long long)(im - images_last), (double)(ims - images_ns_last) / 1e6, heat, clocks);
+    first = 0; all_last = all; images_last = im; images_ns_last = ims;
+}
+
 /* For the loading screen (LoadingView.java): 1 once the game shows a picture. Until then it draws a dark icon in the middle
  * (about 10 s on a OnePlus 12) and then nothing at all (about 6 s), so a few rows left and right of the icon are looked at,
  * five times a second. After 45 s it counts as shown anyway. */
@@ -332,6 +389,7 @@ static void SDL_GL_SwapWindow_(CPU *c)
         w64_log("[fps] %.1f (frame %llu) cpu %.2f ms swap %.2f ms worst %.0f ms >25ms %llu >50ms %llu",
                 fps_n * 1e9 / (double)(now - fps_t), (unsigned long long)g_frames, (double)(cpu - fps_cpu) / 1e6 / (double)fps_n,
                 (double)swap_ns / 1e6 / (double)fps_n, (double)worst / 1e6, (unsigned long long)n25, (unsigned long long)n50);
+        log_perf(now, now - fps_t, cpu - fps_cpu);
         fps_t = now; fps_n = 0; fps_cpu = cpu; worst = swap_ns = n25 = n50 = 0;
     }
     { void w64_slotstat_report(uint64_t); static uint64_t f0; if (g_frames - f0 >= 300) { w64_slotstat_report(g_frames - f0); f0 = g_frames; } }

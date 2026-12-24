@@ -18,6 +18,7 @@
 - **Less work after the start:** the pictures of the game are unpacked by Android's own zlib and compressed almost three times as fast (on a PC),
   with the same result.
 - **Less waiting for memory while loading:** small blocks the game gave back are kept for it, 80 % of its requests instead of 28 %.
+- Logs say more about speed: the screen the game is on, the work of its other threads, the heat and the clock limits of the phone.
 
 The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.
 

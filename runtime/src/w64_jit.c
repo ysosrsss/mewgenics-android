@@ -377,12 +377,32 @@ static int32_t mix_submix(SeCpu *sc)
 }
 
 static const MewBuild *g_hooked;
+/* For the log only: the per-frame function of the game's screens, so that a log says where the player was (gl_bridge.c). */
+static const struct { uint64_t va; const char *name; } g_screens[] = {
+    { 0x1401e5110, "house" }, { 0x1401facc0, "house cats" }, { 0x1402b1dc0, "fight" }, { 0x14038f3a0, "map" }, { 0x14079d370, "shop" },
+    { 0x14034d130, "inventory" }, { 0x140829a00, "cutscene" }, { 0x14020d1c0, "interstitial" },
+};
+enum { SCREENS = sizeof g_screens / sizeof *g_screens };
+static uint32_t g_screen_calls[SCREENS];
+/* "house 300 fight 12": the calls since the last time; "other" where none ran (main menu, events, loading) */
+void w64_screens(char *out, size_t cap)
+{
+    size_t n = 0;
+    *out = 0;
+    for (int i = 0; i < SCREENS; i++) {
+        uint32_t k = __atomic_exchange_n(&g_screen_calls[i], 0, __ATOMIC_RELAXED);
+        if (k && n < cap) n += (size_t)snprintf(out + n, cap - n, "%s%s %u", n ? " " : "", g_screens[i].name, k);
+    }
+    if (!n) snprintf(out, cap, "other");
+}
 static int32_t jit_entry_hook(SeCpu *sc, uint64_t va)
 {
     if (va == g_hooked->find_child) return find_child(sc);
     if (va == g_hooked->mix_submix) return mix_submix(sc);
     if (va == g_hooked->sql_get) return sql_get(sc);
     if (va == g_hooked->sql_finalize) { sql_finalize(sc); return 0; }
+    for (int i = 0; i < SCREENS; i++)
+        if (va == g_screens[i].va) { __atomic_fetch_add(&g_screen_calls[i], 1, __ATOMIC_RELAXED); return 0; }
     return null_guard(sc, va);
 }
 /* before translating: the call of the hook is part of the translated code of these functions */
@@ -400,6 +420,7 @@ static void install_hooks(const MewBuild *build)
     }
     if (build->make_sound) w64_jit_hook_va(build->make_sound);
     if (build->play_sound) w64_jit_hook_va(build->play_sound);
+    if (build == &mew_stable) for (int i = 0; i < SCREENS; i++) w64_jit_hook_va(g_screens[i].va);
 }
 
 /* ---- malloc, free and realloc of the game's CRT, called straight from translated code ----

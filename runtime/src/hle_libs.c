@@ -58,9 +58,13 @@ static void hle_tinfl_decompress(CPU *c)
  * a block row in dest is w*4 bytes. The game calls the colour block with mode left in r8 from the
  * previous call; the normal mode is used here. */
 void mew_dxt5_image(uint8_t *dst, const uint8_t *src, int w, int h);         /* dxt5.c */
+uint64_t w64_images, w64_images_ns;     /* for the log, gl_bridge.c */
 static void hle_dxt5_image(CPU *c)
 {
+    uint64_t t = w64_now_ns();
     mew_dxt5_image(AP(0), AP(1), AI(2), AI(3));
+    __atomic_fetch_add(&w64_images, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&w64_images_ns, w64_now_ns() - t, __ATOMIC_RELAXED);
     RETV();
 }
 

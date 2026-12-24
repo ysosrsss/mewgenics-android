@@ -761,11 +761,15 @@ class Launcher extends Activity {
         int mode = getRenderMode(getSharedPreferences(PREFS, MODE_PRIVATE));
         String resLabel = mode == 3 ? "960px Low"
                 : (mode == 0 ? "1280px Perf" : (mode == 2 ? "Full native" : "1920px Std"));
+        // the last known state, nothing is registered
+        Intent battery = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int warm = battery == null ? Integer.MIN_VALUE : battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
         return "=== Mewgenics Diagnostics ===\n"
                 + "App: " + BuildConfig.VERSION_NAME + " (versionCode=" + BuildConfig.VERSION_CODE
                 + ", mode=" + (BuildConfig.LAZY_JIT ? "Lazy JIT" : "AOT") + ")\n"
                 + "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
                 + " (Android " + android.os.Build.VERSION.RELEASE + ", SDK " + android.os.Build.VERSION.SDK_INT + ", ABI " + abi + ")\n"
+                + "Battery now: " + (warm == Integer.MIN_VALUE ? "?" : String.format(java.util.Locale.ROOT, "%.1f °C", warm / 10f)) + "\n"
                 + "Render Resolution: " + resLabel + " | Frame limit: " + GameSettings.frameCap(userDir(this)) + " | Renderer: OpenGL ES 3.x (SDL3)\n"
                 + "=============================\n";
     }
