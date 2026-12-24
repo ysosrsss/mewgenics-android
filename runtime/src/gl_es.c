@@ -240,13 +240,50 @@ static void rebind_pbo(uint32_t pbo)
     HOST(bb, "glBindBuffer", void (*)(uint32_t, uint32_t));
     bb(0x88EC, pbo);
 }
+/* pictures handed to the driver: how many, pixels, time to decode them and to pass them on, slowest one */
+uint64_t w64_up_n, w64_up_px, w64_up_dec, w64_up_put, w64_up_worst;
+static uint64_t g_up_t0, g_up_t1;
+static void up_done(int w, int h, int d)
+{
+    uint64_t t = w64_now_ns();
+    w64_up_n++; w64_up_px += (uint64_t)w * (uint64_t)h * (uint64_t)(d > 0 ? d : 1);
+    w64_up_dec += g_up_t1 - g_up_t0; w64_up_put += t - g_up_t1;
+    if (t - g_up_t0 > w64_up_worst) w64_up_worst = t - g_up_t0;
+}
 /* decode w x h (x d) of DXT blocks into a tightly packed RGBA8 buffer */
+static uint8_t *dxt_decode_(uint32_t fmt, const uint8_t *src, int w, int h, int d);
 static uint8_t *dxt_decode(uint32_t fmt, const uint8_t *src, int w, int h, int d)
 {
-    int bw = (w + 3) / 4, bh = (h + 3) / 4, pw = bw * 4, ph = bh * 4, bs = dxt_bytes(fmt);
+    g_up_t0 = w64_now_ns();
+    uint8_t *r = dxt_decode_(fmt, src, w, h, d);
+    g_up_t1 = w64_now_ns();
+    return r;
+}
+static __thread uint8_t *t_dxt_keep;           /* memory for the pixels stays for the next picture: new pages cost as much as the work */
+static __thread size_t t_dxt_cap;
+static void dxt_free(uint8_t *p) { if (p != t_dxt_keep) free(p); }
+static uint8_t *dxt_decode_(uint32_t fmt, const uint8_t *src, int w, int h, int d)
+{
+    int mew_dxt5_decode(uint8_t *dst, const uint8_t *src, int w, int h);        /* dxt5.c */
+    static int fast = -1;
+    if (fast < 0) fast = getenv("W64_NO_FAST_DXT") == NULL;
+    int bw = (w + 3) / 4, bh = (h + 3) / 4, pw = bw * 4, ph = bh * 4, bs = dxt_bytes(fmt), bc3 = fmt == 0x83F3 || fmt == 0x8C4F;
+    if (d < 1) d = 1;
+    size_t need = (size_t)w * (size_t)h * 4 * (size_t)d;
+    if (fast && bc3 && w == pw && h == ph) {
+        uint8_t *to = NULL;
+        if (need <= 32u << 20) {
+            if (need > t_dxt_cap) { free(t_dxt_keep); t_dxt_keep = malloc(need); t_dxt_cap = t_dxt_keep ? need : 0; }
+            to = t_dxt_keep;
+        } else to = malloc(need);
+        int ok = to != NULL;
+        for (int z = 0; ok && z < d; z++) ok = mew_dxt5_decode(to + (size_t)z * (size_t)w * (size_t)h * 4, src + (size_t)z * (size_t)bw * (size_t)bh * 16, w, h);
+        if (ok) return to;
+        dxt_free(to);
+    }
     uint8_t *tmp = malloc((size_t)pw * ph * 4);
-    uint8_t *out = malloc((size_t)w * h * 4 * (size_t)(d > 0 ? d : 1));
-    for (int z = 0; z < (d > 0 ? d : 1); z++) {
+    uint8_t *out = malloc(need);
+    for (int z = 0; z < d; z++) {
         for (int by = 0; by < bh; by++)
             for (int bx = 0; bx < bw; bx++) {
                 const uint8_t *b = src + ((size_t)z * bw * bh + (size_t)by * bw + bx) * bs;
@@ -273,8 +310,9 @@ static void es_glCompressedTexSubImage3D(CPU *c)
     uint8_t *rgba = dxt_decode(fmt, src, w, h, d);
     unmap_src(pbo);
     p(tgt, lvl, x, y, z, w, h, d, 0x1908, 0x1401, rgba);
+    up_done(w, h, d);
     rebind_pbo(pbo);
-    free(rgba);
+    dxt_free(rgba);
     RETV();
 }
 static void es_glCompressedTexSubImage2D(CPU *c)
@@ -289,8 +327,9 @@ static void es_glCompressedTexSubImage2D(CPU *c)
     uint8_t *rgba = dxt_decode(fmt, src, w, h, 1);
     unmap_src(pbo);
     p(tgt, lvl, x, y, w, h, 0x1908, 0x1401, rgba);
+    up_done(w, h, 1);
     rebind_pbo(pbo);
-    free(rgba);
+    dxt_free(rgba);
     RETV();
 }
 static void es_glCompressedTexImage2D(CPU *c)
@@ -305,7 +344,7 @@ static void es_glCompressedTexImage2D(CPU *c)
     if (src) unmap_src(pbo);
     p(tgt, lvl, 0x8058, w, h, 0, 0x1908, 0x1401, rgba);
     if (src) rebind_pbo(pbo);
-    free(rgba);
+    dxt_free(rgba);
     RETV();
 }
 static void es_glCompressedTexImage3D(CPU *c)
@@ -320,7 +359,7 @@ static void es_glCompressedTexImage3D(CPU *c)
     if (src) unmap_src(pbo);
     p(tgt, lvl, 0x8058, w, h, d, 0, 0x1908, 0x1401, rgba);
     if (src) rebind_pbo(pbo);
-    free(rgba);
+    dxt_free(rgba);
     RETV();
 }
 static void es_glTexStorage3D(CPU *c)

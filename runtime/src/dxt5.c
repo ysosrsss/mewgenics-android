@@ -184,3 +184,79 @@ void mew_dxt5_image(uint8_t *dst, const uint8_t *src, int w, int h)
         }
     }
 }
+
+/* ---- The other way round: DXT5 to RGBA8, for the drivers of phones (gl_es.c) ----
+ * The same bytes as bcdec_bc3 (bcdec.h, Sergii Kudlai; public domain): its constants, with the sixteen pixels of a block picked
+ * out of the four colours and eight alpha values by byte shuffles. It runs in the thread that draws, where a big picture took
+ * longer than a frame. */
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#define PICK(table, index) ((u8x16)vqtbl1q_u8((uint8x16_t)(table), (uint8x16_t)(index)))
+#define PICK_FN
+#elif defined(__x86_64__)
+#include <tmmintrin.h>
+#define PICK(table, index) ((u8x16)_mm_shuffle_epi8((__m128i)(table), (__m128i)(index)))
+#define PICK_FN __attribute__((target("ssse3")))
+#endif
+
+#ifdef PICK
+static u8x16 g_four[256];                   /* four 2-bit indices -> the bytes of four RGBA pixels */
+__attribute__((constructor)) static void four_init(void)
+{
+    for (int i = 0; i < 256; i++) for (int k = 0; k < 16; k++) g_four[i][k] = (uint8_t)((i >> (k / 4 * 2) & 3) * 4 + k % 4);
+}
+static inline uint64_t spread3(uint64_t x)  /* eight 3-bit indices -> eight bytes */
+{
+    x = (x & 0xFFF) | (x & 0xFFF000) << 20;
+    x = (x & 0x0000003F0000003Full) | (x & 0x00000FC000000FC0ull) << 10;
+    return (x & 0x0007000700070007ull) | (x & 0x0038003800380038ull) << 5;
+}
+PICK_FN static inline void bc3_block(uint8_t *dst, size_t pitch, uint64_t al, uint64_t co)
+{
+    uint32_t c0 = co & 0xFFFF, c1 = co >> 16 & 0xFFFF, ix = (uint32_t)(co >> 32), pal[4];
+    uint32_t r0 = c0 >> 11, g0 = c0 >> 5 & 63, b0 = c0 & 31, r1 = c1 >> 11, g1 = c1 >> 5 & 63, b1 = c1 & 31;
+    pal[0] = (r0 * 527 + 23) >> 6 | (g0 * 259 + 33) >> 6 << 8 | (b0 * 527 + 23) >> 6 << 16;
+    pal[1] = (r1 * 527 + 23) >> 6 | (g1 * 259 + 33) >> 6 << 8 | (b1 * 527 + 23) >> 6 << 16;
+    pal[2] = ((2 * r0 + r1) * 351 + 61) >> 7 | ((2 * g0 + g1) * 2763 + 1039) >> 11 << 8 | ((2 * b0 + b1) * 351 + 61) >> 7 << 16;
+    pal[3] = ((r0 + 2 * r1) * 351 + 61) >> 7 | ((g0 + 2 * g1) * 2763 + 1039) >> 11 << 8 | ((b0 + 2 * b1) * 351 + 61) >> 7 << 16;
+    uint32_t a0 = al & 0xFF, a1 = al >> 8 & 0xFF;
+    uint8_t av[16] = { (uint8_t)a0, (uint8_t)a1 };
+    if (a0 > a1) for (uint32_t i = 1; i < 7; i++) av[i + 1] = (uint8_t)(((7 - i) * a0 + i * a1) / 7);
+    else {
+        for (uint32_t i = 1; i < 5; i++) av[i + 1] = (uint8_t)(((5 - i) * a0 + i * a1) / 5);
+        av[6] = 0; av[7] = 255;
+    }
+    uint64_t ai[2] = { spread3(al >> 16 & 0xFFFFFF), spread3(al >> 40) };
+    u8x16 colours, alphas, which;
+    memcpy(&colours, pal, 16); memcpy(&alphas, av, 16); memcpy(&which, ai, 16);
+    alphas = PICK(alphas, which);
+    for (int y = 0; y < 4; y++) {
+        const uint8_t n = 0xFF, k = (uint8_t)(4 * y);       /* 0xFF picks 0 */
+        const u8x16 to = { n, n, n, k, n, n, n, (uint8_t)(k + 1), n, n, n, (uint8_t)(k + 2), n, n, n, (uint8_t)(k + 3) };
+        u8x16 row = PICK(colours, g_four[ix >> (8 * y) & 0xFF]) | PICK(alphas, to);
+        memcpy(dst + (size_t)y * pitch, &row, 16);
+    }
+}
+#else
+#define PICK_FN
+#endif
+
+/* w and h are multiples of 4; 0 where there is no vector version (the caller then uses bcdec.h) */
+PICK_FN int mew_dxt5_decode(uint8_t *dst, const uint8_t *src, int w, int h)
+{
+#ifdef PICK
+    size_t pitch = (size_t)w * 4;
+    for (int y = 0; y < h; y += 4, dst += 4 * pitch)
+        for (int x = 0; x < w; x += 4, src += 16) {
+            uint64_t q[2];
+            memcpy(q, src, 16);
+            uint8_t *d = dst + (size_t)x * 4;
+            if (!(q[0] | q[1])) for (int r = 0; r < 4; r++) memset(d + (size_t)r * pitch, 0, 16);      /* nothing there: most of many pictures */
+            else bc3_block(d, pitch, q[0], q[1]);
+        }
+    return 1;
+#else
+    (void)dst; (void)src; (void)w; (void)h;
+    return 0;
+#endif
+}
