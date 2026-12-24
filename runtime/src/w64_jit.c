@@ -9,10 +9,14 @@
 #include "w64.h"
 #include "mew_build.h"
 #include "eh64.h"
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
 #endif
@@ -601,11 +605,158 @@ static const struct { size_t va; SeNtFn64 fn; } k_natives[NAT_COUNT] = {
 };
 static uint64_t native_va(int i) { return *(const uint64_t *)((const char *)mew_build + k_natives[i].va); }     /* 0: not found in this build */
 /* before w64_jit_init: translated code calls these through the table, where install_natives puts the replacement */
+/* ---- pictures of the drawings, unpacked by several threads (W64_NO_PIC_POOL=1: by one, as the game does) ----
+ * A picture is unpacked (inflate, DXT5) when a drawing first needs it, or by a thread of the game that goes through all of
+ * them after the start. The intro and a fight need many at once, and the thread that draws unpacked them one by one: the
+ * picture stood still for 1.5 to 2.5 s. The function for one picture locks only that picture, since two threads of the game
+ * run it already. Here three more take the ones a drawing waits for, before the game's own function goes through the list and
+ * finds them done. In between they help that thread of the game (W64_NO_PIC_HELP=1: they do not), from the end of its list. */
+enum { PIC_THREADS = 3, PIC_MAX = 2048 };
+static const uint64_t k_pics = 0x140a24bb0, k_pic_one = 0x140a25f80, k_loader = 0x140a26850, k_mtx_lock = 0x140d1ba18, k_mtx_unlock = 0x140d1ba40;
+static SeNtFn64 g_pics, g_loader;
+static pthread_mutex_t g_pic_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_pic_go = PTHREAD_COND_INITIALIZER, g_pic_done = PTHREAD_COND_INITIALIZER;
+static uint64_t g_pic_list[PIC_MAX];
+static unsigned g_pic_n, g_pic_next, g_pic_busy;                /* all under g_pic_mu, also what follows */
+static uint64_t g_bulk_tex;                                     /* the loader is at work on this one; pictures g_bulk_i - 1 down to 0 are left */
+static uint32_t g_bulk_i, g_bulk_busy;
+static int pic_take(uint64_t *e)                                /* with g_pic_mu held */
+{
+    if (g_pic_next >= g_pic_n) return 0;
+    *e = g_pic_list[g_pic_next++];
+    return 1;
+}
+/* helping comes after everything else the phone has to do, a picture a drawing waits for does not */
+static void pic_nice(int n)
+{
+    static __thread int now;
+    if (n != now && setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), n) == 0) now = n;
+}
+static void *pic_thread(void *arg)
+{
+    (void)arg;
+    pthread_setname_np(pthread_self(), "pictures");
+    CPU *c = w64_cpu();
+    uint64_t e;
+    pthread_mutex_lock(&g_pic_mu);
+    for (;;) {
+        if (pic_take(&e)) {
+            g_pic_busy++;
+            pthread_mutex_unlock(&g_pic_mu);
+            pic_nice(0);
+            w64_call(c, k_pic_one, 1, e);
+            pthread_mutex_lock(&g_pic_mu);
+            if (--g_pic_busy == 0 && g_pic_next >= g_pic_n) pthread_cond_broadcast(&g_pic_done);
+        } else if (g_bulk_tex && g_bulk_i && !*(volatile uint8_t *)(uintptr_t)(g_bulk_tex + 0xe0)) {       /* 0xe0: the game is ending */
+            e = rd64(g_bulk_tex + 0x100) + (uint64_t)--g_bulk_i * 0x60;
+            g_bulk_busy++;
+            pthread_mutex_unlock(&g_pic_mu);
+            pic_nice(10);
+            w64_call(c, k_pic_one, 1, e);
+            pthread_mutex_lock(&g_pic_mu);
+            if (--g_bulk_busy == 0) pthread_cond_broadcast(&g_pic_done);
+        } else pthread_cond_wait(&g_pic_go, &g_pic_mu);
+    }
+    return NULL;
+}
+static void pic_threads_start(void)
+{
+    for (int i = 0; i < PIC_THREADS; i++) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, pic_thread, NULL)) break;
+        pthread_detach(t);
+    }
+}
+static pthread_once_t g_pic_once = PTHREAD_ONCE_INIT;
+static int pic_bigger(const void *a, const void *b)
+{
+    uint64_t x = rd64(*(const uint64_t *)a + 0x18), y = rd64(*(const uint64_t *)b + 0x18);
+    uint32_t p = (rd32(x + 0x3a) & 0xffff) * (rd32(x + 0x3c) & 0xffff), q = (rd32(y + 0x3a) & 0xffff) * (rd32(y + 0x3c) & 0xffff);
+    return (p < q) - (p > q);
+}
+static int32_t nat_pics(SeCpu *sc)
+{
+    static __thread int inside;
+    uint64_t tex = sc->r[1];
+    if (inside || *(volatile uint8_t *)(uintptr_t)(tex + 0x13c)) return g_pics(sc);       /* all of them are unpacked */
+    uint64_t keep[3] = { sc->r[2], sc->r[8], sc->r[9] };
+    inside = 1;
+    if ((uint32_t)tess_call(sc, 0, k_mtx_lock, tex + 0x68, 0, 0, 0, 0, 0) == 0) {
+        static uint64_t list[PIC_MAX];                          /* only the thread that draws comes here */
+        unsigned n = 0;
+        uint32_t all = rd32(tex + 0x10c);
+        const uint8_t *want = (const uint8_t *)(uintptr_t)rd64(tex + 0x110);
+        uint64_t entries = rd64(tex + 0x100);
+        for (uint32_t i = 0; i < all && n < PIC_MAX; i++) {
+            if (!want[i]) continue;
+            uint64_t e = entries + (uint64_t)i * 0x60, src = rd64(e + 0x18);
+            const volatile uint8_t *f = (const volatile uint8_t *)(uintptr_t)e;
+            if (!src || f[5] || f[6] || f[7]) continue;
+            unsigned k = 0;
+            while (k < n && rd64(list[k] + 0x18) != src) k++;   /* two with the same source: one at a time */
+            if (k == n) list[n++] = e;
+        }
+        if (n > 1) {
+            pthread_once(&g_pic_once, pic_threads_start);
+            uint64_t t0 = w64_now_ns(), e;
+            qsort(list, n, sizeof *list, pic_bigger);
+            pthread_mutex_lock(&g_pic_mu);
+            memcpy(g_pic_list, list, n * sizeof *list);
+            g_pic_n = n; g_pic_next = 0;
+            pthread_cond_broadcast(&g_pic_go);
+            while (pic_take(&e)) {
+                pthread_mutex_unlock(&g_pic_mu);
+                tess_call(sc, 0, k_pic_one, e, 0, 0, 0, 0, 0);
+                pthread_mutex_lock(&g_pic_mu);
+            }
+            while (g_pic_busy) pthread_cond_wait(&g_pic_done, &g_pic_mu);
+            pthread_mutex_unlock(&g_pic_mu);
+            double ms = (double)(w64_now_ns() - t0) / 1e6;
+            if (ms > 20) w64_log("[pics] %u at once in %.0f ms", n, ms);
+        }
+        tess_call(sc, 0, k_mtx_unlock, tex + 0x68, 0, 0, 0, 0, 0);
+    }
+    inside = 0;
+    sc->r[1] = tex; sc->r[2] = keep[0]; sc->r[8] = keep[1]; sc->r[9] = keep[2];
+    return g_pics(sc);
+}
+/* the game's thread that unpacks all pictures, one after the other */
+static int32_t nat_loader(SeCpu *sc)
+{
+    static __thread int inside;
+    if (inside) return g_loader(sc);
+    uint64_t tex = sc->r[1], t0 = w64_now_ns();
+    int help = 0;
+    pthread_once(&g_pic_once, pic_threads_start);
+    pthread_mutex_lock(&g_pic_mu);
+    if (!g_bulk_tex) { help = 1; g_bulk_tex = tex; g_bulk_i = rd32(tex + 0xec); pthread_cond_broadcast(&g_pic_go); }
+    pthread_mutex_unlock(&g_pic_mu);
+    inside = 1;
+    uint64_t r = tess_call(sc, 0, k_loader, tex, 0, 0, 0, 0, 0);
+    inside = 0;
+    if (help) {                                                 /* nobody may touch the list once the game's thread is gone */
+        pthread_mutex_lock(&g_pic_mu);
+        g_bulk_tex = 0;
+        while (g_bulk_busy) pthread_cond_wait(&g_pic_done, &g_pic_mu);
+        pthread_mutex_unlock(&g_pic_mu);
+        w64_log("[pics] all %u in %.1f s", rd32(tex + 0xec), (double)(w64_now_ns() - t0) / 1e9);
+    }
+    sc->r[0] = r;
+    return nat_ret(sc);
+}
+static void pics_install(void)
+{
+    if (mew_build != &mew_stable || getenv("W64_NO_PIC_POOL")) return;
+    g_pics = (SeNtFn64)(uintptr_t)w64_jit_native(k_pics, nat_pics);
+    if (!g_pics) w64_log("[pics] cannot be hooked");
+    if (!g_pics || getenv("W64_NO_PIC_HELP")) return;
+    g_loader = (SeNtFn64)(uintptr_t)w64_jit_native(k_loader, nat_loader);
+}
 static void announce_natives(void)
 {
     if (!mew_build) return;
     for (int i = 0; i < NAT_COUNT; i++) if (native_va(i)) w64_jit_no_direct(native_va(i));
-    if (mew_build == &mew_stable) { w64_jit_no_direct(k_tess_add); w64_jit_no_direct(k_tess_run); w64_jit_no_direct(k_tess_delete); }
+    if (mew_build == &mew_stable) { w64_jit_no_direct(k_tess_add); w64_jit_no_direct(k_tess_run); w64_jit_no_direct(k_tess_delete); w64_jit_no_direct(k_pics); w64_jit_no_direct(k_loader); }
 }
 static void install_natives(void)
 {
@@ -658,6 +809,7 @@ int w64_jit_setup(const char *userdir)
     }
     install_natives();
     tess_install();
+    pics_install();
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (base %#llx size %#llx, %llu cached functions from %s)",
