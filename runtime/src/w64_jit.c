@@ -760,11 +760,80 @@ static void pics_install(void)
     if (!g_pics || getenv("W64_NO_PIC_HELP")) return;
     g_loader = (SeNtFn64)(uintptr_t)w64_jit_native(k_loader, nat_loader);
 }
+
+/* ---- reading a PNG (png_fast.c): W64_NO_PNG=1 the game's own code, W64_PNG_CHECK=1 both, compared ---- */
+static const uint64_t k_png_inflate = 0x140a84350, k_png_rows = 0x140a84660;
+static SeNtFn64 g_png_inflate, g_png_rows;
+static int g_png_check;
+static uint64_t g_png_n, g_png_left, g_png_wrong;               /* done here, left to the game, not the same */
+int mew_png_inflate(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int header, size_t *used, size_t *made);
+int mew_png_rows(uint8_t *raw, uint8_t *out, uint32_t w, uint32_t h, int n, int out_n);
+static void png_say(const char *what, uint32_t r)
+{
+    uint64_t n = __atomic_add_fetch(&g_png_n, 1, __ATOMIC_RELAXED);
+    if (r) { __atomic_fetch_add(&g_png_wrong, 1, __ATOMIC_RELAXED); w64_log("[png] %s: NOT the same (%u)", what, r); }
+    if (n % 100 == 0) w64_log("[png] %llu checked, %llu left to the game, %llu wrong", (unsigned long long)n, (unsigned long long)g_png_left, (unsigned long long)g_png_wrong);
+}
+/* int stbi__parse_zlib(stbi__zbuf *a, int parse_header): at 0 the input, 8 its end, 0x20 the output, 0x28 its start, 0x30 its end */
+static int32_t nat_png_inflate(SeCpu *sc)
+{
+    uint64_t a = sc->r[1], in = rd64(a), end = rd64(a + 8), out = rd64(a + 0x20), room = rd64(a + 0x30);
+    size_t used, made;
+    if (end <= in || room <= out || !mew_png_inflate((const uint8_t *)(uintptr_t)in, end - in, (uint8_t *)(uintptr_t)out, room - out, (int32_t)sc->r[2] != 0, &used, &made)) {
+        __atomic_fetch_add(&g_png_left, 1, __ATOMIC_RELAXED);
+        return g_png_inflate(sc);
+    }
+    if (g_png_check) {
+        uint8_t *mine = malloc(made + 1);
+        memcpy(mine, (void *)(uintptr_t)out, made);
+        memset((void *)(uintptr_t)out, 0xA5, made);
+        int32_t r = g_png_inflate(sc);
+        png_say("inflate", (uint32_t)sc->r[0] != 1 ? 1 : rd64(a + 0x20) != out + made ? 2 : memcmp(mine, (void *)(uintptr_t)out, made) ? 3 : 0);
+        free(mine);
+        return r;
+    }
+    wr64(a, in + used);
+    wr64(a + 0x20, out + made);
+    sc->r[0] = 1;
+    return nat_ret(sc);
+}
+/* int stbi__create_png_image_raw(stbi__png *a, stbi_uc *raw, stbi__uint32 raw_len, int out_n, stbi__uint32 x, stbi__uint32 y, int depth, int color):
+ * makes a->out (0x18); a->s (0) starts with width, height, bytes a pixel */
+static int32_t nat_png_rows(SeCpu *sc)
+{
+    uint64_t a = sc->r[1], raw = sc->r[2], sp = sc->r[4];
+    uint32_t len = (uint32_t)sc->r[8], w = rd32(sp + 0x28), h = rd32(sp + 0x30), n = rd32(rd64(a) + 8), out_n = (uint32_t)sc->r[9];
+    uint8_t *out = NULL, *copy = NULL;
+    if (rd32(sp + 0x38) == 8 && w && h && w <= 1u << 24 && h <= 1u << 24 && n >= 1 && n <= 4 && (out_n == n || out_n == n + 1)
+        && (uint64_t)w * h * out_n <= 0x7ffffff0 && ((uint64_t)w * n + 1) * h <= len) {
+        if (g_png_check) { copy = malloc(len); memcpy(copy, (void *)(uintptr_t)raw, len); }
+        out = w64_heap_alloc((size_t)w * h * out_n);
+        if (out && !mew_png_rows(copy ? copy : (uint8_t *)(uintptr_t)raw, out, w, h, (int)n, (int)out_n)) { w64_heap_free(out); out = NULL; }
+    }
+    if (!out) { free(copy); __atomic_fetch_add(&g_png_left, 1, __ATOMIC_RELAXED); return g_png_rows(sc); }
+    if (g_png_check) {
+        int32_t r = g_png_rows(sc);
+        png_say("rows", (uint32_t)sc->r[0] != 1 ? 1 : memcmp(out, (void *)(uintptr_t)rd64(a + 0x18), (size_t)w * h * out_n) ? 3 : 0);
+        w64_heap_free(out); free(copy);
+        return r;
+    }
+    wr64(a + 0x18, (uint64_t)(uintptr_t)out);
+    sc->r[0] = 1;
+    return nat_ret(sc);
+}
+static void png_install(void)
+{
+    if (mew_build != &mew_stable || getenv("W64_NO_PNG")) return;
+    g_png_check = getenv("W64_PNG_CHECK") != NULL;
+    g_png_inflate = (SeNtFn64)(uintptr_t)w64_jit_native(k_png_inflate, nat_png_inflate);
+    if (g_png_inflate) g_png_rows = (SeNtFn64)(uintptr_t)w64_jit_native(k_png_rows, nat_png_rows);
+    if (!g_png_rows) w64_log("[jit] PNG files are read by the game's own code");
+}
 static void announce_natives(void)
 {
     if (!mew_build) return;
     for (int i = 0; i < NAT_COUNT; i++) if (native_va(i)) w64_jit_no_direct(native_va(i));
-    if (mew_build == &mew_stable) { w64_jit_no_direct(k_tess_add); w64_jit_no_direct(k_tess_run); w64_jit_no_direct(k_tess_delete); w64_jit_no_direct(k_pics); w64_jit_no_direct(k_loader); }
+    if (mew_build == &mew_stable) { w64_jit_no_direct(k_tess_add); w64_jit_no_direct(k_tess_run); w64_jit_no_direct(k_tess_delete); w64_jit_no_direct(k_pics); w64_jit_no_direct(k_loader); w64_jit_no_direct(k_png_inflate); w64_jit_no_direct(k_png_rows); }
 }
 static void install_natives(void)
 {
@@ -818,6 +887,7 @@ int w64_jit_setup(const char *userdir)
     install_natives();
     tess_install();
     pics_install();
+    png_install();
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (base %#llx size %#llx, %llu cached functions from %s)",
