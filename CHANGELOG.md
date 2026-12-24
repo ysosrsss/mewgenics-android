@@ -26,6 +26,7 @@
   are read by Android's zlib and vector instructions, on top of about 2 to 1 s from the threads above.
 - Logs say more about speed: the screen the game is on, the work of its other threads, the heat and the clock limits of the phone.
 - Exported logs hold the five starts before the last one too.
+- **After a crash of the game the log says where it happened,** and the start menu shows the first line of it. Before, the log just ended.
 
 The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.
 
