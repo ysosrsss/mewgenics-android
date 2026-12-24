@@ -12,6 +12,11 @@
 - **A shorter start** (measured only on a PC so far): the checksum of the 5 GB `resources.gpak` is taken once and again when the file
   changes, not at every start; files are read in one piece; translated shaders are kept; the translator uses vector instructions
   where it took vectors apart before. The first start after the update prepares the game once more.
+- **Less work per frame in the house** (measured only on a PC so far: a quarter less for the game's thread, without the graphics driver):
+  numbers the game reads from its save hundreds of times in every frame are remembered until the save changes, and looking up
+  children by name no longer copies the name. Sound channels in which nothing plays are not mixed.
+- **Less work after the start:** the pictures of the game are unpacked by Android's own zlib and compressed three times as fast (on a PC),
+  with the same result.
 
 The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.
 
