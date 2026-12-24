@@ -40,6 +40,8 @@ static int g_fd = -1, g_state;      /* 1: on */
 static uint64_t g_hits, g_misses;
 static const uint8_t *g_map;
 static size_t g_map_n;
+static size_t g_total;                  /* bytes of all records; the drawings of the game need 81 MB */
+enum { TOTAL_MAX = 160 << 20 };
 
 static uint32_t sum32(const void *p, size_t n, uint32_t h)
 {
@@ -102,7 +104,7 @@ int w64_tess_open(const char *userdir)
     /* a start that was cut short while it wrote: what is after the last good record goes */
     if (at != size && ftruncate(g_fd, (off_t)at)) return 0;
     if (lseek(g_fd, (off_t)at, SEEK_SET) < 0) return 0;
-    g_map = m; g_map_n = size;
+    g_map = m; g_map_n = size; g_total = at;
     w64_log("[shapes] %u known, %.1f MB, read in %.0f ms", g_used, (double)at / 1e6, (double)(w64_now_ns() - t0) / 1e6);
     g_state = 1;
     return 1;
@@ -230,9 +232,9 @@ void w64_tess_keep(const uint64_t key[2], const float *xy, const int32_t *index,
     rec_t *fit = realloc(r, n);
     if (fit) r = fit;
     pthread_mutex_lock(&g_mu);
-    const rec_t **s = grow(g_used + 1) ? slot_of(key) : NULL;
+    const rec_t **s = g_total + n <= TOTAL_MAX && grow(g_used + 1) ? slot_of(key) : NULL;
     if (s && !*s) {
-        *s = r; g_used++;
+        *s = r; g_used++; g_total += n;
         if (g_buf_n + n > g_buf_cap) {
             size_t cap = (g_buf_n + n) * 2 + (1u << 20);
             uint8_t *p = realloc(g_buf, cap);
