@@ -68,6 +68,17 @@ final class LogExporter {
             sb.append("(no runtime log yet)\n");
         }
 
+        // The logs of the starts before (android_main.c keeps five): opening the menu from the loading screen is a start too, so the
+        // last one often holds nothing yet.
+        SimpleDateFormat when = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+        for (int i = 1; i <= 5; i++) {
+            File old = new File(userDir, "runtime-" + i + ".log");
+            if (!old.isFile() || old.length() == 0) continue;
+            sb.append("\n=== Runtime Log, ").append(i).append(i == 1 ? " start" : " starts").append(" earlier (").append(old.getName())
+              .append(", until ").append(when.format(new Date(old.lastModified()))).append(") ===\n");
+            sb.append(collapseTeardownSpam(readTailBytes(old, EXPORT_AUX_MAX_BYTES)));
+        }
+
         File stderr = new File(userDir, "stderr.log");
         if (stderr.isFile() && stderr.length() > 0) {
             sb.append("\n=== Stderr Log (stderr.log) ===\n");

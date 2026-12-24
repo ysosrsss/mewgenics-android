@@ -19,6 +19,7 @@
   with the same result.
 - **Less waiting for memory while loading:** small blocks the game gave back are kept for it, 80 % of its requests instead of 28 %.
 - Logs say more about speed: the screen the game is on, the work of its other threads, the heat and the clock limits of the phone.
+- Exported logs hold the five starts before the last one too.
 
 The layout of the menu and the direct start follow MewDroid Duo. Keeping the shaders is an idea from MaximilianoCortes/mewdroid-DS.
 
