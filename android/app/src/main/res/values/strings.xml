@@ -107,7 +107,7 @@
     <string name="shortcut_mods">Mods</string>
     <string name="shortcut_menu">Menu</string>
     <string name="hdr_more">More</string>
-    <string name="more_help">Icon, picture size, mouse buttons, game files, log</string>
+    <string name="more_help">Picture size, mouse buttons, game files, log</string>
     <string name="hdr_game_files">Game files</string>
     <string name="status_ready">Ready to play.</string>
     <string name="back_from">%1$s. Back</string>
