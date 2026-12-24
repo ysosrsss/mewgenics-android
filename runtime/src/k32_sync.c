@@ -227,19 +227,21 @@ void w64_live_dump(void)
  * caches vector begin/end pointers across virtual callbacks which reallocate the vector. */
 /* Blocks that leave the ring go to the thread's own cache (tcache), sorted by size class, and the next request of
  * that size takes one from there: no allocator lock, no Scudo header check. malloc and free were ~12 % of the game
- * thread in a fight (simpleperf, Thor), half of it inside Scudo. What does not fit goes back to Scudo. */
+ * thread in a fight (simpleperf, Thor), half of it inside Scudo. What does not fit goes back to Scudo.
+ * While loading, each worker takes some thousand small blocks for one shape and gives them all back: 22 million requests, and
+ * with 24 blocks a class three of four of those for small blocks went to the system. So the cache is a list per class (linked
+ * through the header, the contents stay as they are) and only its size in bytes is limited. */
 #define QUAR_SLOTS     512
 #define QUAR_MAX_BYTES (1024u * 1024u)
 #define TC_CLASSES     (QUAR_MAX_BLOCK / 16 + 1)
-#define TC_SLOTS       24
-#define TC_MAX_BYTES   (256u * 1024u)
+#define TC_MAX_BYTES   (2u << 20)      /* 4 MB finds hardly more (measured while loading) */
 /* One ring per thread: the guest's loader frees from ~24 worker threads at once, and a single
  * shared ring behind one mutex made HeapFree a quarter of the CPU time while loading (simpleperf,
  * Thor). The delay only has to cover the freeing thread's own next allocations, so a private ring
  * keeps the protection without the lock. A thread's ring is emptied when the thread ends. */
 struct quar {
     void *raw[QUAR_SLOTS]; uint16_t cls[QUAR_SLOTS]; int head, cnt; size_t total;
-    size_t tc_total; uint8_t tc_n[TC_CLASSES]; void *tc[TC_CLASSES][TC_SLOTS];
+    size_t tc_total; void *tc[TC_CLASSES];
 };
 #define CLS_BLK(c) HBLK((size_t)(c) << 4)
 static __thread struct quar *t_quar;
@@ -249,7 +251,7 @@ static void quar_drop(void *p)
 {
     struct quar *q = p;
     for (int k = 0; k < q->cnt; k++) free(q->raw[(q->head + k) % QUAR_SLOTS]);
-    for (size_t c = 0; c < TC_CLASSES; c++) for (int k = 0; k < q->tc_n[c]; k++) free(q->tc[c][k]);
+    for (size_t c = 0; c < TC_CLASSES; c++) for (void *b = q->tc[c], *next; b; b = next) { memcpy(&next, b, sizeof next); free(b); }
     if (t_quar == q) t_quar = NULL;
     free(q);
 }
@@ -258,9 +260,11 @@ static void quar_key_init(void) { pthread_key_create(&g_quar_key, quar_drop); }
 static void *tcache_get(size_t cls)
 {
     struct quar *q = t_quar;
-    if (!q || !q->tc_n[cls]) return NULL;
+    void *b = q ? q->tc[cls] : NULL;
+    if (!b) return NULL;
     q->tc_total -= CLS_BLK(cls);
-    return q->tc[cls][--q->tc_n[cls]];
+    memcpy(&q->tc[cls], b, sizeof b);
+    return b;
 }
 
 static void quar_free_small(void *raw, size_t cls)
@@ -280,7 +284,7 @@ static void quar_free_small(void *raw, size_t cls)
         q->total -= ob;
         q->head = (q->head + 1) % QUAR_SLOTS;
         q->cnt--;
-        if (q->tc_n[oc] < TC_SLOTS && q->tc_total + ob <= TC_MAX_BYTES) { q->tc[oc][q->tc_n[oc]++] = old; q->tc_total += ob; }
+        if (q->tc_total + ob <= TC_MAX_BYTES) { memcpy(old, &q->tc[oc], sizeof old); q->tc[oc] = old; q->tc_total += ob; }
         else free(old);
     }
     int tail = (q->head + q->cnt) % QUAR_SLOTS;
