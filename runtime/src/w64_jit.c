@@ -476,6 +476,118 @@ static int32_t nat_memmove(SeCpu *sc)
     memmove((void *)(uintptr_t)sc->r[1], (const void *)(uintptr_t)sc->r[2], (size_t)sc->r[8]);
     return nat_ret(sc);
 }
+/* ---- The triangles of the game's drawings (tess_cache.c) ----
+ * libtess2 in the game, with the arguments its compiler folded in: odd winding, polygons of three corners, two floats a point.
+ *   tesselator: +0x00 mesh, +0x08 failed, +0x0c normal, +0x40 and +0x44 options, +0x48 winding, +0x70 next index,
+ *               +0x78 points, +0x80 their indices, +0x88 count, +0x90 corners, +0x98 count of triangles, +0xa0 the allocator */
+#include "tess_cache.h"
+static const uint64_t k_tess_add = 0x140a73a80, k_tess_run = 0x140a73bb0, k_tess_delete = 0x140a733d0;
+static SeNtFn64 g_tess_add, g_tess_run, g_tess_delete;
+static int g_tess_check;
+static inline void put64(uint64_t a, uint64_t v) { memcpy((void *)(uintptr_t)a, &v, 8); }
+static inline void put32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
+static __thread int t_tess_raw;             /* the next call is for the game's own function */
+static uint64_t tess_call(SeCpu *sc, int raw, uint64_t va, uint64_t tess, uint64_t size, uint64_t points, uint64_t stride, uint64_t count, uint64_t normal)
+{
+    CPU *c = sc->execution_context ? (CPU *)sc->execution_context : w64_cpu();
+    uint64_t rip = sc->rip, rsp = sc->r[4];
+    sync_se_to_w64(c, sc);
+    t_tess_raw = raw;
+    uint64_t r = w64_call(c, va, 6, tess, size, points, stride, count, normal);
+    t_tess_raw = 0;
+    sync_w64_to_se(sc, c);
+    sc->rip = rip; sc->r[4] = rsp;
+    return r;
+}
+/* build the mesh after all: give the outlines to the game's own tessAddContour, as it would have got them */
+static void tess_replay(SeCpu *sc)
+{
+    uint64_t tess = w64_tess_which(), keep[4] = { sc->r[1], sc->r[2], sc->r[8], sc->r[9] };
+    size_t at[2] = { 0, 0 };
+    int32_t n;
+    for (const void *p; (p = w64_tess_contour(at, &n)) != NULL;) tess_call(sc, 1, k_tess_add, tess, 2, (uint64_t)(uintptr_t)p, 8, (uint32_t)n, 0);
+    sc->r[1] = keep[0]; sc->r[2] = keep[1]; sc->r[8] = keep[2]; sc->r[9] = keep[3];
+    w64_tess_drop();
+}
+static int32_t nat_tess_add(SeCpu *sc)
+{
+    if (t_tess_raw) { t_tess_raw = 0; return g_tess_add(sc); }
+    uint64_t tess = sc->r[1];
+    if (w64_tess_which() && w64_tess_which() != tess) tess_replay(sc);      /* two at a time: the game does not do that */
+    if (rd64(tess) || !w64_tess_add(tess, (const void *)(uintptr_t)sc->r[8], (int32_t)rd32(sc->r[4] + 0x28))) {
+        if (w64_tess_which()) tess_replay(sc);
+        return g_tess_add(sc);
+    }
+    return nat_ret(sc);
+}
+static int32_t nat_tess_run(SeCpu *sc)
+{
+    if (t_tess_raw) { t_tess_raw = 0; return g_tess_run(sc); }
+    uint64_t tess = sc->r[1], normal = rd64(sc->r[4] + 0x30), key[2];
+    if (w64_tess_which() != tess) return g_tess_run(sc);
+    int ours = !rd32(tess + 8);
+    uint32_t params[5] = { rd32(tess + 0x40), rd32(tess + 0x44) };
+    for (int i = 0; i < 3; i++) params[2 + i] = rd32((normal ? normal : tess + 0xc) + 4 * (uint64_t)i);
+    w64_tess_key(key, params);
+    int32_t nv = 0, ne = 0;
+    const void *found = ours ? w64_tess_find(key, &nv, &ne) : NULL;
+    if (found && !g_tess_check) {
+        /* the game gives libtess2 a memory pool of its own: free and allocate as tessTesselate does */
+        static const uint32_t out[3] = { 0x78, 0x90, 0x80 };
+        uint64_t size[3] = { (uint64_t)nv * 8, (uint64_t)ne * 12, (uint64_t)nv * 4 }, got[3];
+        for (int i = 0; i < 3; i++) if (rd64(tess + out[i])) {
+            tess_call(sc, 0, rd64(tess + 0xb0), rd64(tess + 0xb8), rd64(tess + out[i]), 0, 0, 0, 0);
+            put64(tess + out[i], 0);
+        }
+        for (int i = 0; i < 3; i++) got[i] = tess_call(sc, 0, rd64(tess + 0xa0), rd64(tess + 0xb8), size[i], 0, 0, 0, 0);
+        if (got[0] && got[1] && got[2] && w64_tess_unpack(found, (float *)(uintptr_t)got[0], (int32_t *)(uintptr_t)got[2], (int32_t *)(uintptr_t)got[1])) {
+            for (int i = 0; i < 3; i++) put64(tess + out[i], got[i]);
+            put32(tess + 0x88, (uint32_t)nv); put32(tess + 0x98, (uint32_t)ne);
+            for (int i = 0; i < 3; i++) put32(tess + 0xc + 4 * (uint64_t)i, params[2 + i]);
+            put32(tess + 0x48, 0); put32(tess + 0x70, 0);
+            w64_tess_drop();
+            sc->r[0] = 1;
+            return nat_ret(sc);
+        }
+        for (int i = 0; i < 3; i++) if (got[i]) tess_call(sc, 0, rd64(tess + 0xb0), rd64(tess + 0xb8), got[i], 0, 0, 0, 0);
+    }
+    tess_replay(sc);
+    uint32_t done = (uint32_t)tess_call(sc, 1, k_tess_run, tess, 0, 0, 3, 2, normal);
+    sc->r[0] = done;
+    if (done != 1 || !ours) return nat_ret(sc);
+    const float *xy = (const float *)(uintptr_t)rd64(tess + 0x78);
+    const int32_t *index = (const int32_t *)(uintptr_t)rd64(tess + 0x80), *corners = (const int32_t *)(uintptr_t)rd64(tess + 0x90);
+    int32_t verts = (int32_t)rd32(tess + 0x88), elems = (int32_t)rd32(tess + 0x98);
+    if (found) {
+        static uint64_t same, wrong;
+        float *p = malloc((size_t)nv * 8 + 8);
+        int32_t *q = malloc((size_t)nv * 4 + 4), *c = malloc((size_t)ne * 12 + 4);
+        if (!w64_tess_unpack(found, p, q, c) || verts != nv || elems != ne || memcmp(xy, p, (size_t)nv * 8) || memcmp(index, q, (size_t)nv * 4) || memcmp(corners, c, (size_t)ne * 12))
+            w64_log("[shapes] WRONG (%llu): %d points and %d triangles, remembered %d and %d", (unsigned long long)__atomic_add_fetch(&wrong, 1, __ATOMIC_RELAXED), verts, elems, nv, ne);
+        else if (__atomic_add_fetch(&same, 1, __ATOMIC_RELAXED) % 5000 == 0) w64_log("[shapes] %llu the same", (unsigned long long)same);
+        free(p); free(q); free(c);
+    } else w64_tess_keep(key, xy, index, corners, verts, elems);
+    return nat_ret(sc);
+}
+static int32_t nat_tess_delete(SeCpu *sc)
+{
+    if (w64_tess_which() == sc->r[1]) w64_tess_drop();
+    return g_tess_delete(sc);
+}
+static void tess_install(void)
+{
+    if (mew_build != &mew_stable || !w64_tess_open(w64_userdir)) return;
+    g_tess_check = getenv("W64_TESS_CHECK") != NULL;
+    g_tess_add = (SeNtFn64)(uintptr_t)w64_jit_native(k_tess_add, nat_tess_add);
+    g_tess_run = (SeNtFn64)(uintptr_t)w64_jit_native(k_tess_run, nat_tess_run);
+    g_tess_delete = (SeNtFn64)(uintptr_t)w64_jit_native(k_tess_delete, nat_tess_delete);
+    if (g_tess_add && g_tess_run && g_tess_delete) return;
+    w64_log("[shapes] cannot be hooked");
+    if (g_tess_add) w64_jit_native(k_tess_add, g_tess_add);
+    if (g_tess_run) w64_jit_native(k_tess_run, g_tess_run);
+    if (g_tess_delete) w64_jit_native(k_tess_delete, g_tess_delete);
+}
+
 enum { NAT_MALLOC, NAT_REALLOC, NAT_COUNT = 8 };
 static const struct { size_t va; SeNtFn64 fn; } k_natives[NAT_COUNT] = {
     [NAT_MALLOC] = { offsetof(MewBuild, malloc), nat_malloc },
@@ -493,6 +605,7 @@ static void announce_natives(void)
 {
     if (!mew_build) return;
     for (int i = 0; i < NAT_COUNT; i++) if (native_va(i)) w64_jit_no_direct(native_va(i));
+    if (mew_build == &mew_stable) { w64_jit_no_direct(k_tess_add); w64_jit_no_direct(k_tess_run); w64_jit_no_direct(k_tess_delete); }
 }
 static void install_natives(void)
 {
@@ -544,6 +657,7 @@ int w64_jit_setup(const char *userdir)
         return -1;
     }
     install_natives();
+    tess_install();
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (base %#llx size %#llx, %llu cached functions from %s)",

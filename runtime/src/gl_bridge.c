@@ -298,6 +298,7 @@ static void *phone_thread(void *arg)
     }
     return NULL;
 }
+void w64_tess_flush(void);                  /* tess_cache.c */
 static void log_perf(uint64_t now, uint64_t span, uint64_t game_cpu)
 {
     static uint64_t all_last, images_last, images_ns_last;
@@ -317,6 +318,7 @@ static void log_perf(uint64_t now, uint64_t span, uint64_t game_cpu)
     w64_log("[perf] %.0f s: %s | other threads %.2f cores | pictures %llu in %.0f ms |%s", (double)(now - g_t0) / 1e9, screens,
             first ? 0.0 : (double)other / (double)span, (unsigned long long)(im - images_last), (double)(ims - images_ns_last) / 1e6, phone);
     first = 0; all_last = all; images_last = im; images_ns_last = ims;
+    w64_tess_flush();
 }
 
 /* For the loading screen (LoadingView.java): 1 once the game shows a picture. Until then it draws a dark icon in the middle
