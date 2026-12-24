@@ -95,6 +95,7 @@ extern int w64_trace;                /* W64_TRACE: 1 = imports, 2 = + SDL/GL */
 void w64_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void w64_fatal(CPU *c, const char *fmt, ...) __attribute__((format(printf, 2, 3), noreturn));
 void w64_backtrace(CPU *c);
+void w64_crash_log(void);                /* crash.c: from now on a crash is written to the log */
 
 /* ---- strings ---- */
 size_t w16len(const uint16_t *s);

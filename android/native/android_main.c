@@ -126,6 +126,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     if (chdir(w64_gamedir)) {}
     snprintf(g_exe, sizeof g_exe, "%s/Mewgenics.exe", w64_gamedir);
     w64_log("[android] game %s user %s", w64_gamedir, w64_userdir);
+    w64_crash_log();
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     /* the lifted code keeps every guest call as a host frame: big stack */
     pthread_attr_t at;

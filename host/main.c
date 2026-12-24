@@ -25,15 +25,6 @@ void w64_shutdown(int code)
     _exit(code);
 }
 
-static void on_fault(int sig, siginfo_t *si, void *uc)
-{
-    (void)uc;
-    w64_log("[host] signal %d at address %p", sig, si->si_addr);
-    if (w64_teb) w64_backtrace(w64_cpu());
-    fflush(stderr);
-    _exit(128 + sig);
-}
-
 static void *timeout_thread(void *arg)
 {
     int secs = (int)(intptr_t)arg;
@@ -78,15 +69,7 @@ int main(int argc, char **argv)
     static uint8_t altstack[1 << 16];
     stack_t ss = { .ss_sp = altstack, .ss_size = sizeof altstack };
     sigaltstack(&ss, NULL);
-    struct sigaction sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = on_fault;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigaction(SIGSEGV, &sa, NULL);
-    sigaction(SIGBUS, &sa, NULL);
-    sigaction(SIGILL, &sa, NULL);
-    sigaction(SIGFPE, &sa, NULL);
-    sigaction(SIGABRT, &sa, NULL);
+    w64_crash_log();
 
     pthread_t th;
     if (getenv("W64_TIMEOUT")) pthread_create(&th, NULL, timeout_thread, (void *)(intptr_t)atoi(getenv("W64_TIMEOUT")));
