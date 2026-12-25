@@ -11,12 +11,15 @@ fixes and speed.
 
 **What is better than in 0.3.7** (measured on a OnePlus 12, warm phone, house with 8 cats and rain):
 
-| | 0.3.7 | 0.4.0 |
+| | 0.3.7 | this version |
 |---|---|---|
 | Frames per second in the house | 11–12 | about 60 |
 | Stutter of ~40 ms every few seconds | yes | gone |
 | Picture frozen after coming back from another app | up to 0.4 × the time away | gone |
 | Mods (add, switch on and off in the start menu), logs of the last five starts | no | yes |
+
+Since 0.4.2 the game also starts faster: 6 to 7 s until the first picture on the same phone, about 14 s in 0.4.1. Frames per
+second are the same as in 0.4.1.
 
 Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested on one
 phone, a OnePlus 12: the house, the end of the day, saves, the first fights in The Alley, switching to other apps, and a small
