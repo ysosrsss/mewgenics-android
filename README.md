@@ -23,9 +23,9 @@ second are the same as in 0.4.1.
 
 Details: [CHANGELOG.md](CHANGELOG.md). The changes were made with the help of AI (Claude Code) and tested on one
 phone, a OnePlus 12: the house, the end of the day, saves, the first fights in The Alley, switching to other apps, and a small
-mod. The game also played 235 random fights by itself in one night (5.6 hours), all of them at 60 FPS. Not tested by hand yet: big
-fights, the Caves, mods made by others, and other devices. If something goes wrong, please open an
-issue with the log (**Export Log** on the start screen).
+mod. The game also played 235 random fights by itself in one night (5.6 hours), all of them at 60 FPS. Not tested by hand yet: saving
+and loading on a phone with 0.4.2 (it was tested with 0.4.0), big fights, the Caves, mods made by others, and other devices. If something goes wrong, please open an
+issue with the log (**More**, then **Export log** in the start menu).
 
 Two modes are supported:
 - **Clean-Room Lazy JIT (`--lazy`, default / recommended):** An on-device Rust + `iced-x86` +

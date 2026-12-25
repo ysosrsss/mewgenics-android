@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.2 — not released yet
+## 0.4.2 — 2026-12-25
 - **A new icon, a dripping paw,** in the start menu and on the loading screen too, in the same colours. It fills its place; before,
   phones put the cat small into a white square.
 - **A new start menu** that uses the whole screen: Play on the left, the options on the right, the rarely needed ones under "More".
@@ -9,7 +9,6 @@
 - **"Open the game directly":** the icon skips the menu. A "Menu" button on the loading screen leads back to it, and so does holding
   the app's icon. After a start that failed the menu shows by itself.
 - **Holding the app's icon** offers Play, Menu and Mods.
-
 - **A shorter start:** 8.6 s instead of 13.7 s until the first picture on a OnePlus 12 (mean of 4 and 4 starts, by turns). The checksum of the 5 GB `resources.gpak` is taken once and again when the file
   changes, not at every start; files are read in one piece; translated shaders are kept; the translator uses vector instructions
   where it took vectors apart before. The first start after the update prepares the game once more.
@@ -30,7 +29,8 @@
   but not write. Such a file is replaced by a copy that is the app's own, before the game opens it.
 - **Fix: broken drawings on some Adreno GPUs** (seen on an Adreno 740, not on the 750 of a OnePlus 12), since the fix for the stutter in
   0.4.0. New shapes now go through a new small buffer each time.
-- The three errors were found and described by MewDroid Duo; the fixes here are our own code.
+- The three errors were found and described by MewDroid Duo; the fixes here are our own code. They were checked on a PC and an
+  emulator; nobody has tried this version on an Adreno 740 yet.
 - Logs say more about speed: the screen the game is on, the work of its other threads, the heat and the clock limits of the phone.
 - Exported logs hold the five starts before the last one too.
 - **After a crash of the game the log says where it happened,** and the start menu shows the first line of it. Before, the log just ended.
