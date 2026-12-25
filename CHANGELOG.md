@@ -24,6 +24,13 @@
   four threads instead of one unpack the pictures that are needed at once.
 - **The picture stands still for less time on the way into a fight:** 0.50 instead of 0.62 s on a OnePlus 12 (6 and 6 times) since PNG files
   are read by Android's zlib and vector instructions, on top of about 2 to 1 s from the threads above.
+- **Fix: "Import PC save" refused good saves on newer versions of Android** ("TEXT value in properties.data"). The check now leaves
+  the save as it is where Android's SQLite knows the game's kind of tables.
+- **Fix: the game closed when it saved, with a save copied in by hand** (over a cable or with a file manager) that the app may read
+  but not write. Such a file is replaced by a copy that is the app's own, before the game opens it.
+- **Fix: broken drawings on some Adreno GPUs** (seen on an Adreno 740, not on the 750 of a OnePlus 12), since the fix for the stutter in
+  0.4.0. New shapes now go through a new small buffer each time.
+- The three errors were found and described by MewDroid Duo; the fixes here are our own code.
 - Logs say more about speed: the screen the game is on, the work of its other threads, the heat and the clock limits of the phone.
 - Exported logs hold the five starts before the last one too.
 - **After a crash of the game the log says where it happened,** and the start menu shows the first line of it. Before, the log just ended.

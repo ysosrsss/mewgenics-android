@@ -190,6 +190,35 @@ static void settings_defaults(const char *path)
     w64_log("[lowmem] %s: texture_scale_big 0.5, curve_resolution 2.5, soundeffect_cache 64 MB, antialias 0", path);
 }
 
+/* A save copied in from outside (over a cable, with a file manager) can belong to another user: the app reads it, but may not
+ * write it. The game would be told that all is well and close at its next save. The folder is the app's own, so such a
+ * file is replaced by a copy with the same bytes and time that is the app's. Only small files: never the game's data. */
+static int take_over(const char *path)
+{
+    char tmp[1100];
+    struct stat st;
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size > 64 << 20) return 0;
+    snprintf(tmp, sizeof tmp, "%s.own_tmp", path);
+    int in = open(path, O_RDONLY | O_CLOEXEC), out = in < 0 ? -1 : open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    off_t done = 0;
+    int ok = out >= 0;
+    while (ok) {
+        char buf[65536];
+        ssize_t n = read(in, buf, sizeof buf);
+        if (n == 0) break;
+        ok = n > 0 && write(out, buf, (size_t)n) == n;
+        if (ok) done += n;
+    }
+    struct timespec t[2] = { st.st_atim, st.st_mtim };
+    if (ok) { futimens(out, t); ok = done == st.st_size && fsync(out) == 0; }
+    if (out >= 0 && close(out)) ok = 0;
+    if (in >= 0) close(in);
+    if (ok) ok = rename(tmp, path) == 0;
+    if (!ok && out >= 0) unlink(tmp);
+    w64_log("[file] %s cannot be written: %s", path, ok ? "replaced by a copy that can" : "and could not be replaced either");
+    return ok;
+}
+
 static uint64_t open_file(const char *path, uint32_t access, uint32_t disp, uint32_t flags)
 {
     w64_file_writes++;
@@ -221,6 +250,10 @@ static uint64_t open_file(const char *path, uint32_t access, uint32_t disp, uint
     }
     if (of & O_CREAT) mkdirs_for(path);
     int fd = open(path, of | O_CLOEXEC, 0666);
+    if (fd < 0 && wr && exists && errno == EACCES) {
+        if (take_over(path)) fd = open(path, of | O_CLOEXEC, 0666);
+        else errno = EACCES;
+    }
     if (fd < 0 && (of & O_ACCMODE) == O_RDWR && errno == EACCES) fd = open(path, (of & ~O_ACCMODE) | O_RDONLY | O_CLOEXEC, 0666);
     if (fd < 0) { w64_set_last_error(errno_to_win(errno)); return INVALID_HANDLE; }
     fobj_t *o = calloc(1, sizeof *o); o->fd = fd; snprintf(o->path, sizeof o->path, "%s", path);

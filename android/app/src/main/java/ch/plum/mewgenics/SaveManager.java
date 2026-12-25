@@ -155,17 +155,30 @@ final class SaveManager {
         }
     }
 
-    /** The game's tables are STRICT, which the system's SQLite only knows from Android 14 on: a copy with that word blanked out. */
+    /**
+     * A copy for the check. The game's tables are STRICT, which SQLite knows from 3.37 on (Android 14): for an older one that word
+     * is blanked out. Not for a newer one: without it the check calls a number kept as text damage ("TEXT value in properties.data").
+     */
     private static void readableCopy(File sav, File copy) throws IOException {
         byte[] raw = java.nio.file.Files.readAllBytes(sav.toPath());
         byte[] pat = ") STRICT".getBytes(StandardCharsets.US_ASCII);
-        int lim = Math.min(raw.length - pat.length, 65536);
+        int lim = knowsStrict() ? -1 : Math.min(raw.length - pat.length, 65536);
         for (int i = 0; i <= lim; i++) {
             int j = 0;
             while (j < pat.length && raw[i + j] == pat[j]) j++;
             if (j == pat.length) for (int k = 1; k < pat.length; k++) raw[i + k] = ' ';
         }
         java.nio.file.Files.write(copy.toPath(), raw);
+    }
+
+    private static boolean knowsStrict() {
+        try (SQLiteDatabase db = SQLiteDatabase.create(null); Cursor c = db.rawQuery("SELECT sqlite_version()", null)) {
+            c.moveToFirst();
+            String[] v = c.getString(0).split("\\.");
+            return Integer.parseInt(v[0]) > 3 || Integer.parseInt(v[0]) == 3 && Integer.parseInt(v[1]) >= 37;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     static Result exportSave(Context ctx, ContentResolver cr, File userDir, int slotIndex, Uri dstUri) {
